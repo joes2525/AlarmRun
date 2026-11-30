@@ -153,6 +153,8 @@ main button.r{background:#fbe5e4;color:var(--bad);border-color:#f3c2bf}
 .newprop label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--muted)}
 .newprop label.wide,.newprop p.wide{grid-column:1/-1}.newprop label.chk{flex-direction:row;align-items:center;gap:8px}
 .newprop label.chk input{width:auto}
+.newprop .brk{grid-column:1/-1;height:0}
+.newprop .newclient{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 16px;background:#f5f8fc;border:1px dashed var(--line);border-radius:10px;padding:10px 12px}.newprop .newclient>b{grid-column:1/-1;color:var(--navy)}.newprop .newclient.hidden{display:none}
 /* Inspectors table: same width when editing */
 #insTable{table-layout:fixed;width:100%}
 #insTable th:nth-child(1),#insTable th:nth-child(2),#insTable th:nth-child(3){width:12%}

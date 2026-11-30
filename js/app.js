@@ -404,8 +404,16 @@ async function openNewProperty() {
         <label class="wide">Street address *<input name="address_line" required placeholder="e.g. 12 Smith St or 3/45 Jones Rd"></label>
         <label>Suburb *<input name="suburb" required></label>
         <label>Postcode<input name="postcode" inputmode="numeric" maxlength="4"></label>
-        <label>Owner name <small>(if agent-managed)</small><input name="owner_name"></label>
-        <label>Client (agent or owner) *<select name="client_id" required><option value="">— choose —</option>${grp('agency', 'Agencies')}${grp('owner', 'Owners')}</select></label>
+        <label>Client (agent or owner) *<select name="client_id" required><option value="">— choose —</option><option value="__new">+ New client…</option>${grp('agency', 'Agencies')}${grp('owner', 'Owners')}</select></label>
+        <label>Owner name<input name="owner_name"></label>
+        <div id="newClient" class="wide newclient hidden">
+          <b>New client</b>
+          <label>Type<select name="nc_type"><option value="agency">Agency</option><option value="landlord">Private owner (landlord)</option><option value="owner_occupier">Owner occupier</option></select></label>
+          <label>Name *<input name="nc_name" placeholder="Agency or owner name"></label>
+          <label>Billing email<input name="nc_billing_email" type="email"></label>
+          <label>Phone<input name="nc_phone"></label>
+        </div>
+        <div class="brk"></div>
         <label>Levels<input name="storeys" type="number" min="1" value="1"></label>
         <label>Bedrooms<input name="bedrooms" type="number" min="0"></label>
         <label>Ceiling access<select name="ceiling_access"><option value="">—</option><option>Easy</option><option>Limited</option><option>None</option></select></label>
@@ -428,11 +436,29 @@ async function openNewProperty() {
       <p><button class="primary">Save property</button> <button type="button" id="newPropCancel">Cancel</button></p>
     </form>`;
   $('#newPropCancel').onclick = () => $('#back').onclick();
+  // owner name follows the client when the client is the owner (unless typed over)
+  const fm = $('#newProp'), own = fm.owner_name, isOwnerType = t => t && t !== 'agency';
+  const setOwner = v => { if (!own.value || own.dataset.auto) { own.value = v; own.dataset.auto = v ? '1' : ''; } };
+  own.oninput = () => own.dataset.auto = '';
+  const syncOwner = () => {
+    const v = fm.client_id.value, nc = v === '__new';
+    $('#newClient').classList.toggle('hidden', !nc); fm.nc_name.required = nc;
+    if (nc) return setOwner(isOwnerType(fm.nc_type.value) ? fm.nc_name.value.trim() : '');
+    const c = (cl || []).find(x => x.id === v);
+    setOwner(c && isOwnerType(c.type) ? c.name : '');
+  };
+  fm.client_id.onchange = syncOwner; fm.nc_type.onchange = syncOwner; fm.nc_name.oninput = syncOwner;
   $('#newProp').onsubmit = async e => {
     e.preventDefault();
     const f = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, String(v).trim()]).filter(([, v]) => v !== ''));
-    const prop = { company_id: companyId, state: 'QLD', active: true }, ten = { company_id: companyId };
-    for (const [k, v] of Object.entries(f)) if (k.startsWith('t_')) ten[k.slice(2)] = v; else if (k !== 'last_done') prop[k] = v;
+    const prop = { company_id: companyId, state: 'QLD', active: true }, ten = { company_id: companyId }, nc = { company_id: companyId };
+    for (const [k, v] of Object.entries(f)) if (k.startsWith('t_')) ten[k.slice(2)] = v; else if (k.startsWith('nc_')) nc[k.slice(3)] = v; else if (k !== 'last_done') prop[k] = v;
+    if (prop.client_id === '__new') {
+      const { data: c, error } = await sb.from('clients').insert(nc).select('id').single();
+      if (error) return msg(error.message);
+      prop.client_id = c.id; cl.push({ id: c.id, name: nc.name, type: nc.type });
+      const o = document.createElement('option'); o.value = c.id; o.textContent = nc.name; e.target.client_id.append(o); e.target.client_id.value = c.id; syncOwner();
+    }
     prop.suburb = prop.suburb.toUpperCase();
     const btn = e.target.querySelector('button.primary'); btn.disabled = true;
     const { data: p, error } = await sb.from('properties').insert(prop).select('id').single();
