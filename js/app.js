@@ -1178,8 +1178,20 @@ async function loadCompleted() {
   // approved jobs drop off on the next page load (ones approved just now stay so you can see them)
   const data = all.filter(r => !r.approved_at || approvedNow.has(r.id) || f.showApproved.checked);
   const edits = {};   // change history per job (office edits / re-edits)
-  if (data.length) (await sb.from('job_changes').select('job_id,at,by_name,what').in('job_id', data.map(r => r.id).slice(0, 300)).order('at')).data
-    ?.forEach(c => (edits[c.job_id] ??= []).push(c));
+  const inv = {};   // priced work per job → invoice amounts in the summary
+  const invIds = data.filter(r => r.has_invoice).map(r => r.id).slice(0, 300);
+  if (data.length) {   // both in one round trip
+    const [{ data: ch }, { data: pr }] = await Promise.all([
+      sb.from('job_changes').select('job_id,at,by_name,what').in('job_id', data.map(r => r.id).slice(0, 300)).order('at'),
+      invIds.length ? sb.from('alarm_checks').select('job_id,action,replace_reason,action_price').in('job_id', invIds).gt('action_price', 0) : { data: [] }]);
+    ch?.forEach(c => (edits[c.job_id] ??= []).push(c));
+    pr?.forEach(k => { const l = (inv[k.job_id] ??= {}), d = k.action === 'Replaced' && k.replace_reason ? `Replaced (${k.replace_reason})` : k.action;
+      (l[d + '|' + k.action_price] ??= { d, p: Number(k.action_price), n: 0 }).n++; });
+  }
+  const money = n => '$' + n.toFixed(2);
+  const invoice = r => { const ls = Object.values(inv[r.id] || {}); if (!ls.length) return '';
+    return '<b>Invoice:</b> ' + ls.map(l => esc(`${l.d} ×${l.n} @ ${money(l.p)} = ${money(l.p * l.n)}`)).join('<br>') +
+      `<br><b>Total ${money(ls.reduce((t, l) => t + l.p * l.n, 0))}</b> <small>inc GST</small>`; };
   const edited = r => edits[r.id] ? `<br><span class="tag" title="${esc(edits[r.id].map(c => `${c.by_name || '?'} ${new Date(c.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}:\n${c.what}`).join('\n\n'))}">✎ Edited (${edits[r.id].length})</span>` : '';
   const done = data.filter(r => r.status === 'completed');
   const ok = done.filter(r => r.compliant);
@@ -1202,7 +1214,7 @@ async function loadCompleted() {
       rows.map(r => `<tr class="prow"><td>${btn(r)}</td><td>${when(r.done_at)}</td><td>${esc(r.address_line)}, ${esc(r.suburb)}</td><td>${esc(r.agency)}</td><td>${esc(r.inspector)}</td>
         <td>${r.status === 'no_access' ? '<span class="bad">No access</span>' : r.compliant ? '<span class="good">Compliant</span>' : '<span class="bad">Non-compliant</span>'}
           ${r.certificate ? `<br><a href="cert.html?job=${r.id}" target="_blank"><small>${esc(r.certificate)} – preview</small></a>` : ''}</td>
-        <td style="white-space:normal">${[r.actions, cleats(r), r.quotes ? '<b>Quote:</b> ' + esc(r.quotes) : '',
+        <td style="white-space:normal">${[r.actions, invoice(r), cleats(r), r.quotes ? '<b>Quote:</b> ' + esc(r.quotes) : '',
           r.safety_switch && r.safety_switch !== 'Tested OK' ? 'Safety switch: ' + esc(r.safety_switch) + (r.safety_switch_notes ? ' – ' + esc(r.safety_switch_notes) : '') : '',
           r.comment ? '<i>' + esc(r.comment) + '</i>' : ''].filter(Boolean).map(x => x.startsWith('<') ? x : esc(x)).join('<br>')}</td></tr>`).join('') + '</table>'
       : '<p style="color:#555">None in this period.</p>'}</details>`).join('');
