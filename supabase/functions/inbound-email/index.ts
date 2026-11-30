@@ -56,7 +56,11 @@ async function readEmail(subject: string, text: string, pdfs: { name: string; b6
   if (!res.ok) throw new Error(`AI ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const out = await res.json();
   const x = out.content?.find((c: { type: string }) => c.type === "tool_use")?.input ?? {};
-  for (const k of Object.keys(FIELDS)) x[k] = String(x[k] ?? "").trim();
+  for (const k of Object.keys(FIELDS)) {   // the AI sometimes says "" / none / n/a for blanks
+    const v = String(x[k] ?? "").trim().replace(/^["'`\s]+|["'`\s]+$/g, "");
+    x[k] = /^(none|n\/?a|null|unknown|not (given|provided|stated)|-+)$/i.test(v) ? "" : v;
+  }
+  x.unit = x.unit.replace(/^(unit|flat|apt|apartment)\s*/i, "");
   if (!JOB_TYPES.includes(x.job_type)) x.job_type = "work_order";
   return x as Record<string, string>;
 }
