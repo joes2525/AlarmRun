@@ -7,7 +7,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
 
 const FROM_ADDRESS = Deno.env.get("EMAIL_FROM_ADDRESS") ?? "onboarding@resend.dev";
-const MODEL = Deno.env.get("ANTHROPIC_MODEL") ?? "claude-haiku-4-5";
+const MODEL = Deno.env.get("ANTHROPIC_MODEL") ?? "claude-haiku-5-5";
 const APP_URL = "https://joes2525.github.io/AlarmRun/";
 const JOB_TYPES = ["work_order", "callout", "install", "upgrade", "annual", "pre_tenancy", "sale"];
 const TYPE_LABEL: Record<string, string> = { work_order: "Work order", callout: "Breakdown", install: "Install", upgrade: "Upgrade",
