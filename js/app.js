@@ -1167,11 +1167,13 @@ async function loadCompleted() {
     ['No access', data.filter(r => r.status === 'no_access'), true]];
   const when = d => new Date(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
   const cleats = r => r.blind_cleats === 'Installed' ? `Blind cleats installed ×${r.blind_cleats_needed || '?'}` : r.blind_cleats === 'Needed' ? `Blind cleats needed ×${r.blind_cleats_needed || '?'}` : '';
-  const btn = r => `<button type="button" class="appr ${r.approved_at ? 'done' : ''}" data-appr="${r.id}">${r.approved_at ? '✓ Approved' : 'Approve'}</button>` +
+  const btn = r => (r.status === 'no_access'
+      ? (r.approved_at ? '<span class="good">✓ Done</span>' : `<button type="button" class="appr" data-rebook="${r.id}" title="Back to Book (Ready to book)">Rebook</button><br><button type="button" class="small" data-nacancel="${r.id}" style="margin-top:4px" title="Back to Due">Cancel</button>`)
+      : `<button type="button" class="appr ${r.approved_at ? 'done' : ''}" data-appr="${r.id}">${r.approved_at ? '✓ Approved' : 'Approve'}</button>`) +
     (r.approved_at ? '' : `<br><button type="button" class="small" data-edit="${r.id}" style="margin-top:4px">Edit</button>`) + edited(r);
   $('#doneLists').innerHTML = groups.map(([title, rows, open], gi) => `<details class="doneGrp" open>
     <summary><b>${title}</b> — ${rows.length} <small style="color:#555">(${rows.filter(r => r.approved_at).length} approved)</small>
-      ${rows.some(r => !r.approved_at) ? `<button type="button" class="appr" data-apprall="${gi}">Approve all</button>` : ''}</summary>
+      ${rows.some(r => !r.approved_at) && gi !== 4 ? `<button type="button" class="appr" data-apprall="${gi}">Approve all</button>` : ''}</summary>
     ${rows.length ? `<table class="grp"><tr><th></th><th>Date</th><th>Property</th><th>Agent</th><th>Inspector</th><th>Result</th><th>Summary</th></tr>` +
       rows.map(r => `<tr class="prow"><td>${btn(r)}</td><td>${when(r.done_at)}</td><td>${esc(r.address_line)}, ${esc(r.suburb)}</td><td>${esc(r.agency)}</td><td>${esc(r.inspector)}</td>
         <td>${r.status === 'no_access' ? '<span class="bad">No access</span>' : r.compliant ? '<span class="good">Compliant</span>' : '<span class="bad">Non-compliant</span>'}
@@ -1200,6 +1202,7 @@ $('#doneLists').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   e.preventDefault();
   if (b.dataset.edit) return window.open('tech.html?job=' + b.dataset.edit, '_blank');
+  if (b.dataset.rebook || b.dataset.nacancel) return noAccessDone(b.dataset.rebook || b.dataset.nacancel, !!b.dataset.rebook, b);
   if (b.dataset.appr) {
     const on = !b.classList.contains('done');
     if (!on && !confirm('Undo approval for this job?')) return;
@@ -1210,6 +1213,21 @@ $('#doneLists').onclick = e => {
     if (ids.length && confirm(`Approve all ${ids.length} jobs in this section?`)) setApproved(ids, true);
   }
 };
+
+// No access: Rebook → new job in Ready to book; Cancel → property goes back to Due. Either way the visit is marked done.
+async function noAccessDone(id, rebook, b) {
+  b.closest('td').innerHTML = `<span class="good">${rebook ? '✓ Rebooked' : '✓ Back to Due'}</span>`;
+  const { data: { user } } = await sb.auth.getUser();
+  const { data: j } = await sb.from('jobs').select('company_id,property_id,job_type,scheduled_start,outcome_notes').eq('id', id).single();
+  const res = await Promise.all([
+    sb.from('jobs').update({ approved_at: new Date().toISOString(), approved_by: user?.id }).eq('id', id),
+    rebook && j ? sb.from('jobs').insert({ company_id: j.company_id, property_id: j.property_id, job_type: j.job_type, status: 'to_book',
+      notes: `Rebook – no access ${j.scheduled_start ? new Date(j.scheduled_start).toLocaleDateString('en-AU') : ''}${j.outcome_notes ? ': ' + j.outcome_notes : ''}` }) : {}]);
+  const err = res.map(r => r.error).find(Boolean);
+  if (err) { msg(err.message); return loadCompleted(); }
+  approvedNow.add(id); msg(rebook ? 'Rebooked – it\'s in Book (Ready to book)' : 'Cancelled – the property is back in Due');
+  if (rebook) countBook();
+}
 
 // ---------- Inspector availability (Admin → Inspectors) ----------
 let availIns = [], availOffset = 0;   // offset in weeks from this week
