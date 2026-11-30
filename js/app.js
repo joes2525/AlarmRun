@@ -284,7 +284,7 @@ async function checkSetup() {
 
 // ---------- Staff: one table for everyone (inspectors and office), pop-up editor, invites ----------
 // Permissions are ticks on the staff row; the database enforces who may give what (sql/047).
-const PERMS = [['inspect', 'Inspections', 'inspector app and booking boards'], ['office', 'Office work', 'booking, clients, properties, tenants, messages, approving certificates'],
+const PERMS = [['inspect', 'Inspector', 'inspector app and booking boards'], ['office', 'Office work', 'booking, clients, properties, tenants, messages, approving certificates'],
   ['accounts', 'Accounts & settings', 'invoices, billing, prices, document wording, company details'], ['staff', 'Manage staff', 'invite, remove, set permissions'], ['owner', 'Owner', 'everything']];
 const STAFF_COLS = 'id,name,first_name,last_name,known_as,email,phone,base_suburb,daily_capacity,active,perms,user_id';
 let staffRows = [], staffLogins = new Set(), staffInvites = {}, staffOpen = null;
