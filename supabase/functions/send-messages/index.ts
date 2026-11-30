@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
   if (!key) return reply({ error: "RESEND_API_KEY secret is not set" }, 500);
 
   const { data: due, error } = await db.from("messages")
-    .select("id, company_id, kind, for_date, to_name, to_address, subject, body, attempts, companies(name, sender_name, reply_to_email, phone, signature), tenancies(tenant_names), jobs(scheduled_start, inspectors(name), properties(address_line, suburb, postcode))")
+    .select("id, company_id, kind, for_date, to_name, to_address, subject, body, attempts, companies(name, sender_name, reply_to_email, phone, signature), tenancies(tenant_names, owner_occupied), jobs(scheduled_start, inspectors(name), properties(address_line, suburb, postcode))")
     .eq("status", "queued").eq("channel", "email").lte("send_after", new Date().toISOString())
     .order("send_after").limit(50);
   if (error) return reply({ error: error.message }, 500);
@@ -109,9 +109,9 @@ Deno.serve(async (req) => {
   let sent = 0, failed = 0;
   for (const m of due ?? []) {
     const co = (m as any).companies ?? {};
-    // entry notices get the filled-in Form 9 attached
+    // entry notices get the filled-in Form 9 attached (not owner-occupied homes – no entry notice needed)
     let attachments: { filename: string; content: string }[] | undefined;
-    if ((m.kind ?? "").startsWith("entry_notice")) {
+    if ((m.kind ?? "").startsWith("entry_notice") && !(m as any).tenancies?.owner_occupied) {
       try {
         form9 ??= new Uint8Array(await (await fetch(FORM9_URL)).arrayBuffer());
         const j = (m as any).jobs ?? {}, p = j.properties ?? {}, company = co.sender_name || co.name || "";
