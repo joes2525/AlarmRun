@@ -40,7 +40,7 @@ insert into templates (company_id, kind, channel, name, subject, body)
 select c.id, v.kind, 'email', v.name, v.subject, v.body from companies c, (values
  ('key_list', 'Key list (to agency)', '{Agency}/{Sender code} Key List - {Visit date short}',
   E'Hi {Agency},\n\nWe have scheduled some compliance inspections for {Visit date}, and need to collect keys. We would like to collect them either from you the day prior to the inspections or from a lockbox the morning of the inspections. Please see the list below for key numbers and properties.\n\n{Key list}\n\nIf there are any issues with the keys please let us know.\n\nThank you\n\n{Company}'),
- ('key_list_updated', 'Key list – updated (to agency)', '{Agency}/{Sender code} Key List - {Visit date short} - UPDATED',
+ ('key_list_updated', 'Key list – updated (to agency)', '{Agency}/{Sender code} Key List - {Visit date short} - {Inspector} - Updated',
   E'Hi {Agency},\n\nWe have scheduled some more compliance inspections for {Visit date}, and need to collect keys. Please see the list below for key numbers and properties.\n\n{Key list}\n\nAs we have requested some keys for this date already, please add the new ones in ready to be collected too. I have listed the keys we previously requested below.\n\n{Previous keys}\n{Keys no longer needed}\nIf there are any issues with the keys please let us know.\n\nThank you\n\n{Company}')
 ) v(kind, name, subject, body)
 on conflict (company_id, kind, channel) do nothing;
