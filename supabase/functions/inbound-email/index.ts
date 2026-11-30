@@ -35,7 +35,10 @@ const FIELDS = {
   unit: "unit/flat number only, e.g. '3' for 3/12 Smith St, else empty", street_number: "e.g. '12'", street_name: "e.g. 'Smith St'",
   suburb: "suburb, e.g. 'Annerley'", postcode: "4 digits if given", agency_name: "real estate agency / client that sent the work order",
   property_manager: "property manager's name", owner_name: "property owner/landlord name if given",
-  tenant_name: "tenant name(s)", tenant_phone: "tenant phone(s)", tenant_email: "tenant email(s)",
+  agency_email: "the agency's email address (accounts/admin/PM), not ours", agency_phone: "the agency's phone",
+  tenant_name: "tenant name(s)", tenant_phone: "main tenant mobile/phone", tenant_email: "main tenant email",
+  lease_start: "lease start date as YYYY-MM-DD", lease_end: "lease end / expiry date as YYYY-MM-DD",
+  vacate_date: "date the tenant is vacating / moving out as YYYY-MM-DD",
   job_type: `one of ${JOB_TYPES.join(", ")} – faulty/beeping/false alarm = callout, new alarms/compliance upgrade = upgrade, otherwise work_order`,
   problem: "the work requested, one short sentence", urgency: "urgent or normal", agent_reference: "work order / job number from the agent",
   access: "keys / access / pets / times to attend", summary: "2–3 line plain summary for the office",
@@ -112,16 +115,23 @@ Deno.serve(async req => {
     if (!x.street_name) throw new Error("Couldn't find a property address in the email");
     const street = (x.unit ? `${x.unit}/` : "") + `${x.street_number} ${x.street_name}`.trim();
 
+    const changes: string[] = [];   // what was added/updated, for the reply
     // agency / client
     let clientId: string | null = null, clientName = x.agency_name;
     if (x.agency_name) {
       const { data: cl } = await db.from("clients").select("id,name").eq("company_id", co.id).ilike("name", `%${x.agency_name.replace(/[%_,]/g, " ")}%`).limit(2);
       if (cl?.length === 1) { clientId = cl[0].id; clientName = cl[0].name; }
+      else if (!cl?.length) {   // new agency – add it
+        const nc = await db.from("clients").insert({ company_id: co.id, name: x.agency_name, type: "agency",
+          billing_email: x.agency_email || null, phone: x.agency_phone || null,
+          notes: "Added from an emailed work order – please check the details." }).select("id,name").single();
+        if (!nc.error) { clientId = nc.data.id; clientName = nc.data.name; changes.push(`New client added: ${nc.data.name}`); }
+      }
     }
 
     // property: same suburb + street number + first word of the street name (+ unit)
     const word = x.street_name.split(/\s+/)[0].replace(/[%_,]/g, "");
-    let q = db.from("properties").select("id,address_line,suburb,client_id,active").eq("company_id", co.id)
+    let q = db.from("properties").select("id,address_line,suburb,client_id,active,owner_name").eq("company_id", co.id)
       .ilike("address_line", `%${x.street_number}%${word}%`);
     if (x.suburb) q = q.ilike("suburb", x.suburb.trim());
     let { data: props } = await q.limit(20);
@@ -143,6 +153,14 @@ Deno.serve(async req => {
       prop = ins.data; newProp = true;
     }
 
+    if (!newProp) {   // fill gaps on an existing property
+      const up: Record<string, unknown> = {};
+      if (!prop.client_id && clientId) { up.client_id = clientId; changes.push(`Client set to ${clientName}`); }
+      if (!prop.owner_name && x.owner_name) { up.owner_name = x.owner_name; changes.push(`Owner set to ${x.owner_name}`); }
+      if (Object.keys(up).length) await db.from("properties").update(up).eq("id", prop.id);
+    } else changes.push("New property added");
+    changes.push(...await syncTenant(db, co.id, prop.id, x));
+
     const notes = [
       `${x.urgency === "urgent" ? "URGENT – " : ""}${x.problem || "Work order"}`,
       x.agent_reference && `Agent ref: ${x.agent_reference}`,
@@ -158,7 +176,7 @@ Deno.serve(async req => {
     const address = `${prop.address_line}, ${prop.suburb ?? ""}`.trim();
     const multi = props.length > 1 ? `\n⚠ ${props.length} properties matched – I used the first. Check it's the right one.` : "";
     await done("added", `${TYPE_LABEL[x.job_type]} at ${address}${newProp ? " (new property)" : ""}`,
-      { extracted: x, job_id: job.data.id, property_id: prop.id, new_property: newProp });
+      { extracted: { ...x, changes }, job_id: job.data.id, property_id: prop.id, new_property: newProp });
 
     await sendReply(co, from, d.subject, `Hi ${staff[0].name?.split(" ")[0] ?? ""},
 
@@ -171,14 +189,14 @@ Your work order has been added to AlarmRun.
   Agent ref:  ${x.agent_reference || "-"}
   Tenant:     ${[x.tenant_name, x.tenant_phone, x.tenant_email].filter(Boolean).join(" · ") || "-"}
   Access:     ${x.access || "-"}
-${multi}
+${multi}${changes.length ? "\nUpdated in AlarmRun:\n" + changes.map(c => "  • " + c).join("\n") + "\n" : ""}
 Summary: ${x.summary}
 
 It's now in Book → Ready to book.
 
 To change anything:
   • Wrong property, wrong job type or not needed – Book → Ready to book, tick it, Cancel. Then open the right property and Log job.${newProp ? "\n  • If the new property is a mistake, open it and set it to inactive." : ""}
-  • Tenant details from the email are in the job notes only – update the tenant on the property page if they've changed.
+  • Tenant, lease dates, client or owner wrong – fix them on the property page (and Admin → Clients for a new client).
 
 ${APP_URL}
 
@@ -203,4 +221,58 @@ async function sendReply(co: { name: string; sender_name: string | null; reply_t
   await resend("/emails", { method: "POST", body: JSON.stringify({
     from: `AlarmRun – ${co.sender_name || co.name} <${FROM_ADDRESS}>`, to: [to],
     subject: `Re: ${subject ?? "work order"}`, text, ...(co.reply_to_email ? { reply_to: co.reply_to_email } : {}) }) });
+}
+
+// ---------- tenant: add, fill in or update the current tenancy ----------
+const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
+const words = (v = "") => new Set(v.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(w => w.length > 2 && !["and", "the", "mrs", "miss"].includes(w)));
+const sameDigits = (a = "", b = "") => a.replace(/\D/g, "").slice(-9) === b.replace(/\D/g, "").slice(-9);
+// deno-lint-ignore no-explicit-any
+async function syncTenant(db: any, companyId: string, propertyId: string, x: Record<string, string>): Promise<string[]> {
+  const out: string[] = [];
+  const dates: Record<string, string> = {};
+  for (const k of ["lease_start", "lease_end", "vacate_date"]) if (isDate(x[k])) dates[k] = x[k];
+  if (!x.tenant_name && !x.tenant_phone && !x.tenant_email && !Object.keys(dates).length) return out;
+  const { data: list } = await db.from("tenancies").select("id,tenant_names,mobile,email,extra_phones,extra_emails,lease_start,lease_end,vacate_date,property_manager")
+    .eq("property_id", propertyId).order("lease_start", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(1);
+  const t = list?.[0];
+  const nw = words(x.tenant_name), ow = words(t?.tenant_names);
+  const same = !t || !x.tenant_name || !t.tenant_names || [...nw].some(w => ow.has(w));
+  const label: Record<string, string> = { lease_start: "Lease start", lease_end: "Lease end", vacate_date: "Vacate date" };
+
+  if (!t || (!same && dates.lease_start)) {   // no tenancy yet, or a new tenant with a new lease
+    if (!x.tenant_name) return out;
+    const ins = await db.from("tenancies").insert({ company_id: companyId, property_id: propertyId, tenant_names: x.tenant_name,
+      mobile: x.tenant_phone || null, email: x.tenant_email || null, property_manager: x.property_manager || null, ...dates });
+    if (ins.error) return [`Couldn't add the tenant: ${ins.error.message}`];
+    if (t && !t.vacate_date) {   // previous tenant moved out the day before
+      const d = new Date(dates.lease_start); d.setDate(d.getDate() - 1);
+      await db.from("tenancies").update({ vacate_date: d.toISOString().slice(0, 10) }).eq("id", t.id);
+      out.push(`Previous tenant (${t.tenant_names}) marked vacated`);
+    }
+    out.push(`Tenant added: ${x.tenant_name}${Object.keys(dates).map(k => `, ${label[k]} ${dates[k]}`).join("")}`);
+    return out;
+  }
+  if (!same) {   // different name but no new lease date – don't guess, flag it
+    out.push(`⚠ Tenant on file is ${t.tenant_names} but the email says ${x.tenant_name} – NOT changed. If they've moved in, add them on the property page.`);
+    return out;
+  }
+  const up: Record<string, unknown> = {};
+  if (x.tenant_name && !t.tenant_names) { up.tenant_names = x.tenant_name; out.push(`Tenant name set: ${x.tenant_name}`); }
+  if (x.tenant_phone && !sameDigits(x.tenant_phone, t.mobile ?? "") && !(t.extra_phones ?? []).some((p: string) => sameDigits(p, x.tenant_phone))) {
+    if (!t.mobile) up.mobile = x.tenant_phone; else up.extra_phones = [...(t.extra_phones ?? []), x.tenant_phone];
+    out.push(`Tenant phone ${t.mobile ? "added" : "set"}: ${x.tenant_phone}`);
+  }
+  const em = x.tenant_email.toLowerCase();
+  if (em && em !== (t.email ?? "").toLowerCase() && !(t.extra_emails ?? []).map((e: string) => e.toLowerCase()).includes(em)) {
+    if (!t.email) up.email = x.tenant_email; else up.extra_emails = [...(t.extra_emails ?? []), x.tenant_email];
+    out.push(`Tenant email ${t.email ? "added" : "set"}: ${x.tenant_email}`);
+  }
+  for (const k of Object.keys(dates)) if (dates[k] !== t[k]) { up[k] = dates[k]; out.push(`${label[k]} ${t[k] ? `changed ${t[k]} →` : "set to"} ${dates[k]}`); }
+  if (x.property_manager && !t.property_manager) up.property_manager = x.property_manager;
+  if (Object.keys(up).length) {
+    const r = await db.from("tenancies").update(up).eq("id", t.id);
+    if (r.error) return [`Couldn't update the tenant: ${r.error.message}`];
+  }
+  return out;
 }
