@@ -1146,7 +1146,7 @@ async function loadCompleted() {
   const f = $('#doneFilter');
   if (!f.from.value) { const d = new Date(); d.setDate(d.getDate() - 7); f.from.value = iso(d); f.to.value = iso(new Date()); }
   let q = sb.from('completed_summary').select('*').gte('done_at', f.from.value + 'T00:00').lte('done_at', f.to.value + 'T23:59')
-    .order('done_at', { ascending: false }).limit(1000);
+    .order('done_at', { ascending: true }).limit(1000);
   const t = f.q.value.trim();
   if (t) q = q.or(`address_line.ilike.%${t}%,suburb.ilike.%${t}%,agency.ilike.%${t}%`);
   const { data: all, error } = await q;
