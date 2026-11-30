@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AlarmRun – Office</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=2611301331">
+<link rel="stylesheet" href="css/app.css?v=2611301345">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=2611301331"></script>
+<script src="config.js?v=2611301345"></script>
 </head>
 <body>
 <h1>AlarmRun – Office</h1>
@@ -232,7 +232,7 @@
 
   <div id="tab-templates" class="tab hidden">
     <h2 id="tplTitle">Message templates</h2>
-    <div class="bar"><select id="tplPick"></select> <button type="button" id="tplSave" class="primary">Save</button> <span id="tplInfo"></span></div>
+    <div class="bar"><select id="tplPick"></select> <button type="button" id="tplSave" class="primary">Save</button> <button type="button" id="tplReset">Reset to default</button> <span id="tplState" class="muted"></span> <span id="tplInfo"></span></div>
     <p style="margin:6px 0;color:#555">Click a placeholder to insert it where your cursor is. It's swapped for the real details when the message is made.</p>
     <div id="tplChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
     <div class="halves" style="grid-template-columns:1fr 1fr">
@@ -317,6 +317,6 @@
   </main>
 </section>
 
-<script src="js/app.js?v=2611301331"></script>
+<script src="js/app.js?v=2611301345"></script>
 </body>
 </html>

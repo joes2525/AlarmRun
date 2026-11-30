@@ -993,7 +993,7 @@ $('#msgSections').onclick = e => {
 
 // ---------- Templates ----------
 const PLACEHOLDERS = ['Tenant greeting', 'Tenant names', 'Address', 'Suburb', 'Postcode', 'Visit date', 'Old visit date', 'Inspector', 'Inspector full name', 'Company', 'Tenant link', 'Agency', 'Sender code', 'Visit date short', 'Key list', 'Previous keys', 'Keys no longer needed'];
-let templates = [], tplField = null;
+let templates = [], tplField = null, tplDefaults = {};
 const sampleVars = () => ({ 'Tenant greeting': 'Sam & Alex', 'Tenant names': 'Sam Smith & Alex Jones', Address: '8 Aaron Street', Suburb: 'COOMERA',
   Postcode: '4209', 'Visit date': 'Tuesday 8 December 2026', 'Old visit date': 'Friday 4 December 2026', Inspector: 'Liam', 'Inspector full name': 'Liam Smith', 'Tenant link': 'https://joes2525.github.io/AlarmRun/tenant.html?t=…',
   Agency: 'Evolve', 'Sender code': 'SAAU', 'Visit date short': '08/12/2026', 'Key list': '480 - 1/36 Freestone Drive, UPPER COOMERA',
@@ -1005,9 +1005,9 @@ async function loadTemplates() {
   $('#tplTitle').textContent = docs ? 'Document wording' : 'Message templates';
   let q = sb.from('templates').select('*').order('name');
   q = docs ? q.eq('channel', 'doc') : q.neq('channel', 'doc');
-  const { data, error } = await q;
+  const [{ data, error }, { data: defs }] = await Promise.all([q, sb.from('default_templates').select('kind,channel,subject,body,updated_at')]);
   if (error) return msg(error.message);
-  templates = data;
+  templates = data; tplDefaults = {}; (defs || []).forEach(d => tplDefaults[d.kind + '|' + d.channel] = d);
   const cur = $('#tplPick').value;
   $('#tplPick').innerHTML = data.map(t => `<option value="${t.id}">${t.channel === 'sms' ? '💬 ' : t.channel === 'doc' ? '📄 ' : '✉ '}${esc(t.name)}</option>`).join('');
   if (cur && data.some(t => t.id === cur)) $('#tplPick').value = cur;
@@ -1017,6 +1017,9 @@ async function loadTemplates() {
 function showTemplate() {
   const t = templates.find(x => x.id === $('#tplPick').value); if (!t) return;
   $('#tplSubject').value = t.subject || ''; $('#tplBody').value = t.body || ''; $('#tplInfo').textContent = '';
+  const d = tplDefaults[t.kind + '|' + t.channel];
+  $('#tplReset').hidden = !d || !t.customised;
+  $('#tplState').textContent = !d ? '' : !t.customised ? 'Default wording' : d.updated_at > (t.updated_at || '') ? 'Your wording · a newer default is available' : 'Your wording';
   const sms = t.channel === 'sms', doc = t.channel === 'doc';
   $('#tplSubject').closest('label').hidden = sms || doc; $('#tplBody').rows = sms ? 5 : doc ? 10 : 18;
   previewTemplate();
@@ -1046,6 +1049,14 @@ $('#tplSave').onclick = async () => {
   if (error) return msg(error.message);
   const t = templates.find(x => x.id === id); t.subject = $('#tplSubject').value; t.body = $('#tplBody').value;
   $('#tplInfo').textContent = 'Saved – new messages will use this';
+  loadTemplates();
+};
+$('#tplReset').onclick = async () => {
+  const t = templates.find(x => x.id === $('#tplPick').value), d = t && tplDefaults[t.kind + '|' + t.channel]; if (!d) return;
+  if (!confirm('Replace your wording with the default? Your current wording will be lost.')) return;
+  const { error } = await sb.from('templates').update({ subject: d.subject, body: d.body, updated_at: new Date().toISOString() }).eq('id', t.id);
+  if (error) return msg(error.message);
+  msg('Reset to default'); loadTemplates();
 };
 
 // ---------- Company settings ----------
