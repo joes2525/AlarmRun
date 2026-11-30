@@ -90,7 +90,9 @@ Deno.serve(async req => {
 
   try {
     // full email + attachments
-    const full = await (await resend(`/emails/receiving/${emailId}`)).json();
+    const r = await resend(`/emails/receiving/${emailId}?html_format=cid`);
+    const full = await r.json();
+    if (!r.ok) throw new Error(`Resend wouldn't give the email (${r.status}: ${full?.message ?? full?.name ?? ""}) – the RESEND_API_KEY may be "sending access" only; it needs Full access`);
     const text = full.text || String(full.html ?? "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") || "";
     const pdfs: { name: string; b64: string }[] = [];
     const atts = (await (await resend(`/emails/receiving/${emailId}/attachments`)).json())?.data ?? [];
