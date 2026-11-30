@@ -97,7 +97,7 @@ async function loadRun() {
     return `<div class="card ${done ? 'done' : ''}" data-job="${j.id}">
       <h3><span class="num">${i + 1}</span>${esc(p.address_line)}</h3>
       <div class="muted">${esc(p.suburb)} ${esc(p.postcode)} · ${esc(p.clients?.name)}
-        <span class="tag">${label[j.job_type] || esc(j.job_type)}</span>${done ? `<span class="tag">${j.status === 'completed' ? (j.approved_at ? '✓ approved' : '✓ done – tap to edit') : 'no access'}</span>` : ''}</div>
+        <span class="tag">${label[j.job_type] || esc(j.job_type)}</span>${done ? `<span class="tag">${j.status === 'completed' ? (j.approved_at ? '✓ approved' : '✓ done – tap to edit') : (j.approved_at ? 'no access' : 'no access – tap to edit')}</span>` : ''}</div>
       ${j.notes ? `<div style="margin-top:6px">${esc(j.notes)}</div>` : ''}
       ${p.key_number ? `<div style="margin-top:4px">🔑 Key ${esc(p.key_number)}</div>` : ''}
       ${p.access_notes ? `<div class="muted" style="margin-top:4px">${esc(p.access_notes)}</div>` : ''}
@@ -205,7 +205,7 @@ const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 function renderJob() {
   saveDraft();
   const p = job.properties || {}, t = job.tenant, x = job.extra;
-  const editing = job.status === 'completed' && !job.approved_at && !job.locked;
+  const editing = ['completed', 'no_access'].includes(job.status) && !job.approved_at && !job.locked;   // until the office approves
   const done = !editing && (job.locked || !['booked', 'in_progress'].includes(job.status));
   const addr = encodeURIComponent(`${p.address_line}, ${p.suburb} QLD ${p.postcode || ''}`);
   const notes = [['Agent', p.clients?.notes], ['Property', p.notes], ['Key number', p.key_number], ['Keys / access', p.access_notes], ['Tenant', t.notes], ['From tenant (always)', t.tenant_notes], ['From tenant (this visit)', job.tenant_note], ['Other tenant phones', (t.extra_phones || []).join(', ')], ['Job', job.notes]].filter(n => n[1]);
@@ -220,7 +220,7 @@ function renderJob() {
     </div>
     <div class="card"><h3>Notes</h3>${notes.length ? notes.map(([k, v]) => `<p style="margin:6px 0"><b>${k}:</b> ${esc(v)}</p>`).join('') : '<p class="muted">No notes for this property.</p>'}</div>
     ${done ? `<div class="card">${job.approved_at ? '✓ This inspection has been approved by the office and can no longer be changed.' : `This job is ${esc(job.status.replace('_', ' '))}.`}</div>` : `
-    ${editing ? `<div class="card" style="background:#e3f0ff">✓ Completed (${job.outcome === 'compliant' ? 'compliant' : 'non-compliant'}). You can still make changes until the office approves it.</div>` : ''}
+    ${editing ? `<div class="card" style="background:#e3f0ff">${job.status === 'no_access' ? `No access${job.outcome_notes ? ' – ' + esc(job.outcome_notes) : ''}. If you got in later, record the inspection below.` : `✓ Completed (${job.outcome === 'compliant' ? 'compliant' : 'non-compliant'}).`} You can still make changes until the office approves it.</div>` : ''}
     <h3>Alarms & devices (${job.items.length})</h3>
     ${job.items.map(itemCard).join('')}
     <div class="card" id="addBox">${job.adding ? addForm() : '<button class="primary" id="addOpen" style="background:#323f4b">➕ Add</button>'}</div>
