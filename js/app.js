@@ -144,7 +144,7 @@ async function openProperty(id) {
       <button>Save notes</button></form>
     <form id="breakdownForm"><select name="job_type"><option value="callout">Breakdown</option><option value="work_order">Work order</option><option value="upgrade">Upgrade</option><option value="pre_tenancy">Lease</option><option value="sale">Sale</option><option value="install">Install</option></select>
       <input name="notes" placeholder="Details e.g. hallway alarm beeping" size="45" required><button>Log job</button></form>
-    <h3>Tenancies (${ten.length}) <button type="button" id="tenAddBtn" class="small">+ Add tenancy</button></h3>
+    <h3>Tenants / Residents (${ten.length}) <button type="button" id="tenAddBtn" class="small">+ Add tenant / resident</button></h3>
     <table><tr><th>Tenants</th><th>Mobile</th><th>Email</th><th>Notices by</th><th>Move in</th><th>Lease</th><th>Vacate</th><th>PM</th></tr>
     ${ten.map(t => `<tr><td>${esc(t.tenant_names)}${t.owner_occupied ? ' <span class="tag">Owner occupied</span>' : ''}</td><td>${esc(t.mobile)}${(t.extra_phones || []).map(x => '<br><small>' + esc(x) + '</small>').join('')}</td><td>${esc(t.email)}${(t.extra_emails || []).map(x => '<br><small>' + esc(x) + '</small>').join('')}</td><td><select data-noticeby="${t.id}"><option value="email"${t.notice_by !== 'mail' ? ' selected' : ''}>Email</option><option value="mail"${t.notice_by === 'mail' ? ' selected' : ''}>Mail</option></select></td><td>${date(t.move_in)}</td>
       <td>${date(t.lease_start)} → ${leaseEnd(t.lease_end)}</td><td>${date(t.vacate_date)}</td><td>${esc(t.property_manager)}</td></tr>
@@ -411,7 +411,7 @@ async function openNewProperty() {
         <label>Ceiling access<select name="ceiling_access"><option value="">—</option><option>Easy</option><option>Limited</option><option>None</option></select></label>
         <label class="wide">Keys / access notes<input name="access_notes" placeholder="e.g. keys at agency, dog in yard"></label>
       </fieldset>
-      <fieldset><legend>Tenancy <small class="muted">(optional)</small></legend>
+      <fieldset><legend>Tenant / Resident <small class="muted">(optional)</small></legend>
         <label class="wide">Tenant name(s)<input name="t_tenant_names" placeholder="e.g. Jane Smith & Tom Lee"></label>
         <label class="chk"><input type="checkbox" name="t_owner_occupied" value="true"> Owner occupied</label>
         <label>Mobile<input name="t_mobile" type="tel"></label>
