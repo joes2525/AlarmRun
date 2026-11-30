@@ -10,6 +10,8 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 
 let inspectorName = '', areaOf = {};
 let companyId = null, inspectorId = null, day = iso(new Date()), job = null;
+// opened from the office Completed page (tech.html?job=…): edit one job, changes are logged
+const officeJob = new URLSearchParams(location.search).get('job');
 
 // ---------- start-up ----------
 async function start() {
@@ -33,6 +35,7 @@ async function start() {
   } else if (p.includes('inspect')) { inspectorId = me.id; inspectorName = me.name; }
   else return msg('Your login doesn\'t include inspections – ask the office');
   (areas || []).forEach(a => areaOf[a.suburb] = a.area);
+  if (officeJob) return openJob(officeJob, false);
   loadHome();
 }
 
@@ -165,10 +168,11 @@ async function openJob(id, push = true) {
   if (error) return msg(error.message);
   const prev = {}; (j.alarm_checks || []).forEach(c => prev[c.alarm_id] = c);   // answers from an earlier save
   const ids = Object.keys(prev);
-  const [{ data: alarms }, { data: ten }] = await Promise.all([
+  const [{ data: alarms }, { data: ten }, { data: changes }] = await Promise.all([
     sb.from('alarms').select('id,location,sensor_type,power_source,brand,manufacture_date,expiry_date')
       .eq('property_id', j.property_id).or(`active.eq.true${ids.length ? `,id.in.(${ids.join(',')})` : ''}`).order('location'),
-    sb.from('tenancies').select('tenant_names,mobile,email,notes,tenant_notes,extra_phones').eq('property_id', j.property_id).order('lease_start', { ascending: false, nullsFirst: false }).limit(1)]);
+    sb.from('tenancies').select('tenant_names,mobile,email,notes,tenant_notes,extra_phones').eq('property_id', j.property_id).order('lease_start', { ascending: false, nullsFirst: false }).limit(1),
+    sb.from('job_changes').select('at,by_name,what').eq('job_id', id).order('at')]);
   const p = j.properties || {};
   job = { ...j, tenant: ten?.[0] || {},
     extra: { ceiling_access: p.ceiling_access || '', storeys: p.storeys || '', bedrooms: p.bedrooms || '',
@@ -180,8 +184,10 @@ async function openJob(id, push = true) {
         expiry_date: a.expiry_date, brand: a.brand, power_source: a.power_source, action: c.action || '', quote: c.quote || '',
         replace_reason: c.replace_reason || '', photo_path: c.photo_path || '',
         new_type: c.action === 'Replaced' ? cap(a.sensor_type) : '', new_date: c.action === 'Replaced' ? a.manufacture_date : '' }; }) };
+  job.changes = changes || [];
+  job.orig = JSON.parse(JSON.stringify({ outcome: j.outcome, extra: job.extra, items: job.items }));   // as saved – to log what changes
   // unsaved progress from earlier on this phone (kept until Compliant/Non-compliant is saved)
-  if (!job.locked && !job.approved_at) try {
+  if (!job.locked && !job.approved_at && !officeJob) try {
     const d = JSON.parse(localStorage.getItem('draft:' + job.id) || 'null');
     if (d) { Object.assign(job.extra, d.extra); d.items.forEach(di => { const it = job.items.find(x => x.alarm_id === di.alarm_id); if (it) Object.assign(it, di); }); }
   } catch {}
@@ -249,7 +255,7 @@ function renderJob() {
       <button class="go" data-finish="compliant">✓ Compliant</button>
       <button class="stop" data-finish="non_compliant">✗ Non-compliant</button>
       <button class="warn" data-finish="no_access">No access</button>
-    </div>`}`;
+    </div>`}` + (job.changes.length ? `<div class="card"><h3>Change history</h3>${job.changes.map(c => `<div style="margin-bottom:8px"><b>${esc(c.by_name || 'Someone')}</b> <span class="muted">${new Date(c.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span><br>${esc(c.what).replace(/\n/g, '<br>')}</div>`).join('')}</div>` : '');
 }
 
 function itemCard(it, i) {
@@ -351,12 +357,41 @@ async function finish(outcome, btn) {
       replace_reason: rep ? it.replace_reason : null,
       device_type: rep ? it.new_type : it.device_type, manufacture_date: rep ? (it.new_date || '') : it.manufacture_date };
   });
+  const wasDone = ['completed', 'no_access'].includes(job.status);
+  const note = wasDone && officeJob ? prompt('Reason for the change (optional) – saved in the change history:', '') : null;
   const { data: cert, error } = await sb.rpc('complete_job', { p_job: job.id, p_items: items, p_outcome: outcome, p_extra: job.extra });
   btn.disabled = false;
   if (error) return msg(error.message);
   dropDraft(job.id);
+  if (wasDone) {   // log what changed (only for jobs already completed once)
+    const lines = diffJob(outcome);
+    if (note) lines.push('Note: ' + note);
+    if (lines.length) await sb.from('job_changes').insert({ company_id: companyId, job_id: job.id, what: lines.join('\n') });
+  }
   alert(`${job.status === 'completed' ? 'Changes saved' : 'Done'} ✓ Certificate ${cert} (${outcome === 'compliant' ? 'compliant' : 'NOT compliant'})`);
+  if (officeJob) { window.close(); location.href = 'index.html'; return; }   // back to the office
   backToRun();
+}
+// readable list of what changed since the job was opened
+const XL = { ceiling_access: 'Ceiling access', storeys: 'Levels', bedrooms: 'Bedrooms', blind_cleats: 'Blind cleats', blind_cleats_needed: 'Blind cleats (number)',
+  safety_switch: 'Safety switch', safety_switch_notes: 'Safety switch notes', comment: 'Comment', comment_photo: 'Comment photo', inspected_on: 'Inspection date' };
+function diffJob(outcome) {
+  const o = job.orig, out = [], v = x => x === '' || x == null ? '(blank)' : String(x);
+  const res = x => ({ compliant: 'Compliant', non_compliant: 'Non-compliant', no_access: 'No access' }[x] || v(x));
+  if (o.outcome !== outcome) out.push(`Result: ${res(o.outcome)} → ${res(outcome)}`);
+  for (const k in XL) if (k === 'comment_photo' ? o.extra[k] !== job.extra[k] : v(o.extra[k]) !== v(job.extra[k]))
+    out.push(k === 'comment_photo' ? 'Comment photo changed' : `${XL[k]}: ${v(o.extra[k])} → ${v(job.extra[k])}`);
+  job.items.forEach(it => {
+    const b = o.items.find(x => x.alarm_id === it.alarm_id) || {}, f = [];
+    if (v(b.action) !== v(it.action)) f.push(`${v(b.action)} → ${v(it.action)}`);
+    if (v(b.replace_reason) !== v(it.replace_reason)) f.push(`reason ${v(b.replace_reason)} → ${v(it.replace_reason)}`);
+    if (v(b.new_type) !== v(it.new_type)) f.push(`new type ${v(b.new_type)} → ${v(it.new_type)}`);
+    if (v(b.new_date) !== v(it.new_date)) f.push(`new date ${v(b.new_date)} → ${v(it.new_date)}`);
+    if (v(b.quote) !== v(it.quote)) f.push(`quote ${v(b.quote)} → ${v(it.quote)}`);
+    if ((b.photo_path || '') !== (it.photo_path || '')) f.push('photo changed');
+    if (f.length) out.push(`${it.location}: ${f.join(', ')}`);
+  });
+  return out;
 }
 
 // phone/browser back button returns to the run instead of leaving the app

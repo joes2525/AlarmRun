@@ -1153,6 +1153,10 @@ async function loadCompleted() {
   if (error) return msg(error.message);
   // approved jobs drop off on the next page load (ones approved just now stay so you can see them)
   const data = all.filter(r => !r.approved_at || approvedNow.has(r.id) || f.showApproved.checked);
+  const edits = {};   // change history per job (office edits / re-edits)
+  if (data.length) (await sb.from('job_changes').select('job_id,at,by_name,what').in('job_id', data.map(r => r.id).slice(0, 300)).order('at')).data
+    ?.forEach(c => (edits[c.job_id] ??= []).push(c));
+  const edited = r => edits[r.id] ? `<br><span class="tag" title="${esc(edits[r.id].map(c => `${c.by_name || '?'} ${new Date(c.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}:\n${c.what}`).join('\n\n'))}">✎ Edited (${edits[r.id].length})</span>` : '';
   const done = data.filter(r => r.status === 'completed');
   const ok = done.filter(r => r.compliant);
   const groups = [
@@ -1163,7 +1167,8 @@ async function loadCompleted() {
     ['No access', data.filter(r => r.status === 'no_access'), true]];
   const when = d => new Date(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
   const cleats = r => r.blind_cleats === 'Installed' ? `Blind cleats installed ×${r.blind_cleats_needed || '?'}` : r.blind_cleats === 'Needed' ? `Blind cleats needed ×${r.blind_cleats_needed || '?'}` : '';
-  const btn = r => `<button type="button" class="appr ${r.approved_at ? 'done' : ''}" data-appr="${r.id}">${r.approved_at ? '✓ Approved' : 'Approve'}</button>`;
+  const btn = r => `<button type="button" class="appr ${r.approved_at ? 'done' : ''}" data-appr="${r.id}">${r.approved_at ? '✓ Approved' : 'Approve'}</button>` +
+    (r.approved_at ? '' : `<br><button type="button" class="small" data-edit="${r.id}" style="margin-top:4px">Edit</button>`) + edited(r);
   $('#doneLists').innerHTML = groups.map(([title, rows, open], gi) => `<details class="doneGrp" open>
     <summary><b>${title}</b> — ${rows.length} <small style="color:#555">(${rows.filter(r => r.approved_at).length} approved)</small>
       ${rows.some(r => !r.approved_at) ? `<button type="button" class="appr" data-apprall="${gi}">Approve all</button>` : ''}</summary>
@@ -1194,6 +1199,7 @@ async function setApproved(ids, on) {
 $('#doneLists').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   e.preventDefault();
+  if (b.dataset.edit) return window.open('tech.html?job=' + b.dataset.edit, '_blank');
   if (b.dataset.appr) {
     const on = !b.classList.contains('done');
     if (!on && !confirm('Undo approval for this job?')) return;
