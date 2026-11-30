@@ -745,9 +745,9 @@ async function loadWeek() {
 function drawBoard(el, start, jobs, selIns, selDay, toIns, toDay) {
   const days = daysFrom(start), cell = {};
   for (const j of jobs) {
-    const c = cell[j.ins + '|' + j.day] ??= { total: 0, areas: {} };
-    const a = c.areas[j.area] ??= { n: 0, agents: {} };
-    c.total++; a.n++; a.agents[j.agent] = (a.agents[j.agent] || 0) + 1;
+    const c = cell[j.ins + '|' + j.day] ??= { total: 0, agents: {} };
+    const g = c.agents[j.agent] ??= { n: 0, areas: {} };
+    c.total++; g.n++; g.areas[j.area] = (g.areas[j.area] || 0) + 1;
   }
   const dname = d => new Date(d + 'T00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
   el.innerHTML = `<tr><th>Inspector</th>${days.map(d => `<th>${dname(d)}</th>`).join('')}</tr>` +
@@ -756,8 +756,8 @@ function drawBoard(el, start, jobs, selIns, selDay, toIns, toDay) {
       const st = selIns === i.id && selDay === d ? 'sel' : toIns === i.id && toDay === d ? 'to' : isAvailable(i, d) ? 'avail' : 'unavail';
       const sel = ` class="${st}" title="${isAvailable(i, d) ? 'Available' : 'Not available'}"`;
       return `<td data-ins="${i.id}" data-day="${d}"${sel}>${c ? `<div class="tot ${over ? 'over' : ''}">${c.total}/${i.daily_capacity}</div>` +
-        Object.entries(c.areas).sort((x, y) => y[1].n - x[1].n).map(([a, v]) => `${esc(a)} (${v.n})` +
-          Object.entries(v.agents).sort((x, y) => y[1] - x[1]).map(([g, k]) => `<br><i style="color:#555">&nbsp;&nbsp;${esc(g)} (${k})</i>`).join('')).join('<br>') : ''}</td>`;
+        Object.entries(c.agents).sort((x, y) => y[1].n - x[1].n).map(([g, v]) => `${esc(g)} (${v.n})` +
+          Object.entries(v.areas).sort((x, y) => y[1] - x[1]).map(([a, k]) => `<br><i style="color:#555">&nbsp;&nbsp;${esc(a)} (${k})</i>`).join('')).join('<br>') : ''}</td>`;
     }).join('')}</tr>`).join('');
 }
 function drawWeek() {
