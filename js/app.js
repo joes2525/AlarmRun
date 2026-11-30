@@ -248,7 +248,7 @@ async function checkSetup() {
     .filter(([, v]) => !v).map(([k]) => k);
   const b = $('#setupBanner'); b.hidden = !miss.length;
   b.innerHTML = miss.length ? `⚠ Set up before work starts – missing: <b>${miss.join(', ')}</b>.
-    <a href="#" id="setupGo">${miss.length === 1 && miss[0] === 'an active inspector' ? 'Go to Inspectors' : 'Go to Settings'} →</a>` : '';
+    <a href="#" id="setupGo">${miss.length === 1 && miss[0] === 'an active inspector' ? 'Go to Staff' : 'Go to Settings'} →</a>` : '';
   if (miss.length) $('#setupGo').onclick = e => { e.preventDefault();
     $('#adminMenu').hidden = false; document.querySelector(`aside button[data-tab="${miss.length === 1 && miss[0] === 'an active inspector' ? 'inspectors' : 'settings'}"]`).click(); };
 }
@@ -296,6 +296,48 @@ $('#insAdd').onsubmit = async e => {
   const { error } = await sb.from('inspectors').insert(row);
   if (error) return msg(error.message);
   $('#insAddCancel').onclick(); inspectors = []; msg('Inspector added'); loadInspectors(); loadAvail();
+};
+
+// ---------- Admin staff (same page, below inspectors) ----------
+let admRows = [], admEditing = null;
+async function loadAdmins() {
+  const { data, error } = await sb.from('admin_staff').select('id,first_name,last_name,position,email,phone,active').order('active', { ascending: false }).order('first_name');
+  if (error) return msg(error.message);
+  admRows = data; drawAdmins();
+}
+function drawAdmins() {
+  const inp = (n, v, t = 'text') => `<input name="${n}" type="${t}" value="${esc(v ?? '')}">`;
+  $('#admTable').innerHTML = '<tr><th>First name</th><th>Last name</th><th>Position</th><th>Email</th><th>Phone</th><th>Active</th><th></th></tr>' +
+    (admRows.length ? admRows.map(r => r.id === admEditing
+      ? `<tr class="editing"><td>${inp('first_name', r.first_name)}</td><td>${inp('last_name', r.last_name)}</td><td>${inp('position', r.position)}</td>
+          <td>${inp('email', r.email, 'email')}</td><td>${inp('phone', r.phone)}</td><td><input type="checkbox" name="active" style="width:auto"${r.active ? ' checked' : ''}></td>
+          <td style="white-space:nowrap"><button type="button" class="primary" data-admsave="${r.id}">Save</button> <button type="button" data-admcancel>Cancel</button></td></tr>`
+      : `<tr${r.active ? '' : ' class="muted"'}><td>${esc(r.first_name)}</td><td>${esc(r.last_name)}</td><td>${esc(r.position)}</td><td>${esc(r.email)}</td>
+          <td>${esc(r.phone)}</td><td>${r.active ? 'Yes' : 'No'}</td><td><button type="button" data-admedit="${r.id}">Edit</button></td></tr>`).join('')
+      : '<tr><td colspan="7" class="muted">No admin staff yet.</td></tr>');
+}
+$('#admTable').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.admedit) { admEditing = b.dataset.admedit; return drawAdmins(); }
+  if (b.hasAttribute('data-admcancel')) { admEditing = null; return drawAdmins(); }
+  if (b.dataset.admsave) {
+    const row = {};
+    b.closest('tr').querySelectorAll('input').forEach(i => row[i.name] = i.type === 'checkbox' ? i.checked : (i.value.trim() || null));
+    if (!row.first_name) return msg('First name is required');
+    const { error } = await sb.from('admin_staff').update(row).eq('id', b.dataset.admsave);
+    if (error) return msg(error.message);
+    admEditing = null; msg('Staff member saved'); loadAdmins();
+  }
+};
+$('#admAddBtn').onclick = () => { $('#admAdd').classList.remove('hidden'); $('#admAddBtn').classList.add('hidden'); $('#admAdd').first_name.focus(); };
+$('#admAddCancel').onclick = () => { $('#admAdd').reset(); $('#admAdd').classList.add('hidden'); $('#admAddBtn').classList.remove('hidden'); };
+$('#admAdd').onsubmit = async e => {
+  e.preventDefault();
+  const row = { company_id: companyId, active: true };
+  for (const [k, v] of new FormData(e.target)) if (String(v).trim()) row[k] = String(v).trim();
+  const { error } = await sb.from('admin_staff').insert(row);
+  if (error) return msg(error.message);
+  $('#admAddCancel').onclick(); msg('Staff member added'); loadAdmins();
 };
 
 // ---------- Add property: full screen with client, tenancy and last inspection ----------
@@ -1064,14 +1106,16 @@ $('#doneLists').onclick = e => {
 };
 
 // ---------- Inspector availability (Admin → Inspectors) ----------
-let availIns = [];
+let availIns = [], availOffset = 0;   // offset in weeks from this week
 async function loadAvail() {
-  const [{ data, error }] = await Promise.all([sb.from('inspectors').select('id,name').eq('active', true).order('name'), loadOverrides()]);
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0); t0.setDate(t0.getDate() - ((t0.getDay() + 6) % 7) + availOffset * 7);
+  const dt = k => { const d = new Date(t0); d.setDate(d.getDate() + k); return d; };
+  const [{ data, error }, { data: od }] = await Promise.all([sb.from('inspectors').select('id,name').eq('active', true).order('name'),
+    sb.from('inspector_days').select('inspector_id,day,available').gte('day', iso(dt(0))).lte('day', iso(dt(27)))]);
   if (error) return msg(error.message);
+  (od || []).forEach(r => dayOverrides[r.inspector_id + '|' + r.day] = r.available);
   availIns = data;
   const dn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const t0 = new Date(); t0.setHours(0, 0, 0, 0); t0.setDate(t0.getDate() - ((t0.getDay() + 6) % 7));
-  const dt = k => { const d = new Date(t0); d.setDate(d.getDate() + k); return d; };
   const short = d => d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
   $('#availNow').textContent = 'Weekdays are available and weekends are not, unless you change a day here.';
   $('#availGrid').innerHTML = `<tr><th></th>${[0, 1, 2, 3].map(w => `<th colspan="7">${short(dt(w * 7))} – ${short(dt(w * 7 + 6))}</th>`).join('')}</tr>
@@ -1079,6 +1123,9 @@ async function loadAvail() {
     data.map(i => `<tr><th>${esc(i.name)}</th>${[...Array(28)].map((_, k) => { const d = iso(dt(k)), on = isAvailable(i, d);
       return `<td class="${on ? 'on' : 'off'}" data-ins="${i.id}" data-day="${d}">${on ? '✓' : '✗'}</td>`; }).join('')}</tr>`).join('');
 }
+$('#availPrev').onclick = () => { availOffset -= 4; loadAvail(); };
+$('#availNext').onclick = () => { availOffset += 4; loadAvail(); };
+$('#availToday').onclick = () => { availOffset = 0; loadAvail(); };
 $('#availGrid').onclick = async e => {
   const td = e.target.closest('td[data-day]'); if (!td) return;
   const ins = availIns.find(i => i.id === td.dataset.ins), d = td.dataset.day, now = !isAvailable(ins, d);
@@ -1241,7 +1288,7 @@ document.querySelectorAll('aside button[data-tab]').forEach(b => b.onclick = () 
   $('#toArea').classList.toggle('hidden', tab !== 'scheduled');
   if (tab === 'scheduled') { $('#schedSide').append($('#dayView'), $('#toArea')); }
   else { $('#week').after($('#dayView')); }
-  if (tab === 'inspectors') { $('#listArea').classList.add('hidden'); loadAvail(); return loadInspectors(); }
+  if (tab === 'inspectors') { $('#listArea').classList.add('hidden'); loadAvail(); loadAdmins(); return loadInspectors(); }
   if (tab === 'home') { $('#listArea').classList.add('hidden'); return loadHome(); }
   if (tab === 'completed') { $('#listArea').classList.add('hidden'); return loadCompleted(); }
   if (tab === 'prices') { $('#listArea').classList.add('hidden'); return loadPrices(); }
