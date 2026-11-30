@@ -21,8 +21,8 @@ const money = v => v == null ? '' : '$' + Number(v).toFixed(2);
 
 // What each tab lists, what it searches, how it sorts
 const views = {
-  clients: { table:'clients', select:'id,name,type,billing_email,phone', search:'name', order:'name', asc:true,
-    cols:[['Name','name'],['Type','type'],['Billing email','billing_email'],['Phone','phone']] },
+  clients: { table:'clients', select:'id,name,type,billing_email,key_list_email,phone', search:'name', order:'name', asc:true,
+    cols:[['Name','name'],['Type','type'],['Billing email','billing_email'],['Key list email','*',r => r.type === 'agency' ? `${esc(r.key_list_email || '')}${r.key_list_email ? '' : '<span class="muted">same as billing</span>'} <a href="#" data-kledit="${r.id}" data-v="${esc(r.key_list_email || '')}">edit</a>` : '', 'html'],['Phone','phone']] },
   properties: { table:'properties', select:'id,address_line,suburb,postcode,photo,clients(name),tenancies(tenant_names,owner_occupied,lease_start)', search:'address_line', order:'address_line', asc:true, click:true,
     after: async rows => { const { data } = await sb.from('property_due').select('id,last_done,due_date').in('id', rows.map(r => r.id));
       const m = Object.fromEntries((data || []).map(d => [d.id, d])); const url = await photoUrls(rows.map(r => r.photo)); rows.forEach(r => { r.last_done = m[r.id]?.last_done; r.due = m[r.id]?.due_date; r.pic = url(r.photo); }); },
@@ -137,7 +137,8 @@ async function openProperty(id) {
       <label class="photobtn"><input type="file" accept="image/*" id="propPhoto" hidden>📷 ${pic ? 'Change' : 'Add'} photo</label></div>
     <h2>${esc(p.address_line)}, ${esc(p.suburb)} ${esc(p.postcode)}</h2>
     <p><b>${p.clients?.type === 'agency' ? 'Agency' : 'Client'}:</b> ${esc(p.clients?.name)} &nbsp;
-      <b>Owner:</b> ${esc(p.owner_name || (p.clients?.type !== 'agency' ? p.clients?.name || '' : 'c/- ' + (p.clients?.name || '')))} <a href="#" id="ownerEdit">edit</a><br>
+      <b>Owner:</b> ${esc(p.owner_name || (p.clients?.type !== 'agency' ? p.clients?.name || '' : 'c/- ' + (p.clients?.name || '')))} <a href="#" id="ownerEdit">edit</a> &nbsp;
+      <b>Key no.:</b> ${esc(p.key_number || '—')} <a href="#" id="keyEdit">edit</a><br>
     <b>Notes:</b> ${esc(p.access_notes)}</p>
     <form id="propNotesForm" style="display:block"><b>Property notes for inspectors</b><br>
       <textarea name="notes" rows="2" style="width:100%;box-sizing:border-box">${esc(p.notes || '')}</textarea>
@@ -205,6 +206,13 @@ async function openProperty(id) {
     if (v === null) return;
     const { error } = await sb.from('properties').update({ owner_name: v.trim() || null }).eq('id', id);
     msg(error ? error.message : 'Owner saved'); if (!error) openProperty(id);
+  };
+  $('#keyEdit').onclick = async e => {
+    e.preventDefault();
+    const v = prompt('Key number (agency key register)', p.key_number || '');
+    if (v === null) return;
+    const { error } = await sb.from('properties').update({ key_number: v.trim() || null }).eq('id', id);
+    msg(error ? error.message : 'Key number saved'); if (!error) openProperty(id);
   };
   $('#propPhoto').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; msg('Uploading photo…');
@@ -414,6 +422,7 @@ async function openNewProperty() {
           <label>Phone<input name="nc_phone"></label>
         </div>
         <div class="brk"></div>
+        <label>Key number<input name="key_number" placeholder="e.g. 480"></label>
         <label>Levels<input name="storeys" type="number" min="1" value="1"></label>
         <label>Bedrooms<input name="bedrooms" type="number" min="0"></label>
         <label>Ceiling access<select name="ceiling_access"><option value="">—</option><option>Easy</option><option>Limited</option><option>None</option></select></label>
@@ -916,7 +925,7 @@ async function loadMessages() {
   if ($('#msgStatus').value) q = q.eq('status', $('#msgStatus').value);
   const { data, error } = await q;
   if (error) return msg(error.message);
-  const kind = { entry_notice: 'Entry notice', entry_notice_changed: 'Entry notice – date changed', reminder: 'Reminder' };
+  const kind = { entry_notice: 'Entry notice', entry_notice_changed: 'Entry notice – date changed', reminder: 'Reminder', key_list: 'Key list', key_list_updated: 'Key list – updated' };
   const del = $('#msgStatus').value === 'cancelled';
   document.querySelectorAll('#msgSections [data-act="del"]').forEach(b => { if (!b.disabled) b.textContent = del ? 'Restore' : 'Delete'; });
   for (const ch in CHANNELS) {
@@ -928,7 +937,7 @@ async function loadMessages() {
         `<tr class="prow"><td><input type="checkbox" class="mpick" value="${m.id}"></td>
         <td>${ch === 'mail' ? (m.status === 'sent' ? 'Posted' : 'Print & post now') : new Date(m.send_after).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</td>
         <td style="white-space:normal;width:22%"><b>${esc(m.to_name)}</b> <small>${esc(m.to_address || '— none')}</small><br>
-          ${esc(m.properties?.address_line)}, ${esc(m.properties?.suburb)} – ${kind[m.kind] || esc(m.kind)}${m.error ? `<br><small class="bad">${esc(m.error)}</small>` : ''}</td>
+          ${m.properties ? `${esc(m.properties.address_line)}, ${esc(m.properties.suburb)} – ` : ''}${kind[m.kind] || esc(m.kind)}${m.error ? `<br><small class="bad">${esc(m.error)}</small>` : ''}</td>
         <td style="white-space:pre-wrap;font-size:13px">${esc(m.body)}</td></tr>`).join('');
   }
 }
@@ -982,10 +991,12 @@ $('#msgSections').onclick = e => {
 };
 
 // ---------- Templates ----------
-const PLACEHOLDERS = ['Tenant greeting', 'Tenant names', 'Address', 'Suburb', 'Postcode', 'Visit date', 'Old visit date', 'Inspector', 'Inspector full name', 'Company', 'Tenant link'];
+const PLACEHOLDERS = ['Tenant greeting', 'Tenant names', 'Address', 'Suburb', 'Postcode', 'Visit date', 'Old visit date', 'Inspector', 'Inspector full name', 'Company', 'Tenant link', 'Agency', 'Sender code', 'Visit date short', 'Key list', 'Previous keys', 'Keys no longer needed'];
 let templates = [], tplField = null;
 const sampleVars = () => ({ 'Tenant greeting': 'Sam & Alex', 'Tenant names': 'Sam Smith & Alex Jones', Address: '8 Aaron Street', Suburb: 'COOMERA',
   Postcode: '4209', 'Visit date': 'Tuesday 8 December 2026', 'Old visit date': 'Friday 4 December 2026', Inspector: 'Liam', 'Inspector full name': 'Liam Smith', 'Tenant link': 'https://joes2525.github.io/AlarmRun/tenant.html?t=…',
+  Agency: 'Evolve', 'Sender code': 'SAAU', 'Visit date short': '08/12/2026', 'Key list': '480 - 1/36 Freestone Drive, UPPER COOMERA',
+  'Previous keys': '36 - 19 Azure Way, COOMERA\n90 - 11 Great Sandy Court, PIMPAMA', 'Keys no longer needed': '',
   Company: ($('#who').textContent.split(' · ')[0] || 'Your company') });
 const fill = (t, v) => Object.entries(v).reduce((s, [k, x]) => s.split('{' + k + '}').join(x), t || '');
 async function loadTemplates() {
@@ -1331,6 +1342,14 @@ document.querySelectorAll('form[data-table]').forEach(form => form.addEventListe
   msg(''); form.reset(); loadList(); if (form.dataset.table === 'clients') loadClientPick();
 }));
 
+$('#list').addEventListener('click', async e => {
+  const a = e.target.closest('[data-kledit]'); if (!a) return;
+  e.preventDefault();
+  const v = prompt('Email for key lists (leave blank to use the billing email)', a.dataset.v);
+  if (v === null) return;
+  const { error } = await sb.from('clients').update({ key_list_email: v.trim() || null }).eq('id', a.dataset.kledit);
+  msg(error ? error.message : 'Key list email saved'); if (!error) loadList();
+});
 $('#list').addEventListener('click', e => { const tr = e.target.closest('tr.click'); if (tr && e.target.tagName !== 'SELECT') openProperty(tr.dataset.id); });
 $('#list').addEventListener('change', async e => {
   const id = e.target.dataset.job; if (!id) return;

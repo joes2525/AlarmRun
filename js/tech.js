@@ -83,7 +83,7 @@ async function loadRun() {
   show('run'); msg('');
   $('#dayLabel').textContent = day === iso(new Date()) ? 'Today' : niceDate(day);
   const { data, error } = await sb.from('jobs')
-    .select('id,job_type,status,route_order,notes,approved_at,property_id,properties(id,address_line,suburb,postcode,access_notes,clients(name))')
+    .select('id,job_type,status,route_order,notes,approved_at,property_id,properties(id,address_line,suburb,postcode,access_notes,key_number,clients(name))')
     .eq('inspector_id', inspectorId).gte('scheduled_start', day + 'T00:00').lte('scheduled_start', day + 'T23:59')
     .in('status', ['booked', 'in_progress', 'completed', 'no_access']).order('route_order', { nullsFirst: false });
   if (error) return msg(error.message);
@@ -96,6 +96,7 @@ async function loadRun() {
       <div class="muted">${esc(p.suburb)} ${esc(p.postcode)} · ${esc(p.clients?.name)}
         <span class="tag">${label[j.job_type] || esc(j.job_type)}</span>${done ? `<span class="tag">${j.status === 'completed' ? (j.approved_at ? '✓ approved' : '✓ done – tap to edit') : 'no access'}</span>` : ''}</div>
       ${j.notes ? `<div style="margin-top:6px">${esc(j.notes)}</div>` : ''}
+      ${p.key_number ? `<div style="margin-top:4px">🔑 Key ${esc(p.key_number)}</div>` : ''}
       ${p.access_notes ? `<div class="muted" style="margin-top:4px">${esc(p.access_notes)}</div>` : ''}
     </div>`;
   }).join('') || '<div class="card">No jobs booked for this day.</div>');
@@ -159,7 +160,7 @@ async function openJob(id, push = true) {
   await loadLists();
   const { data: j, error } = await sb.from('jobs')
     .select(`id,job_type,status,locked,approved_at,notes,tenant_note,property_id,outcome,outcome_notes,comment_photo,blind_cleats,blind_cleats_needed,safety_switch,safety_switch_notes,
-      properties(address_line,suburb,postcode,access_notes,notes,storeys,bedrooms,ceiling_access,clients(name,notes)),
+      properties(address_line,suburb,postcode,access_notes,key_number,notes,storeys,bedrooms,ceiling_access,clients(name,notes)),
       alarm_checks(alarm_id,action,replace_reason,quote,photo_path)`).eq('id', id).single();
   if (error) return msg(error.message);
   const prev = {}; (j.alarm_checks || []).forEach(c => prev[c.alarm_id] = c);   // answers from an earlier save
@@ -201,7 +202,7 @@ function renderJob() {
   const editing = job.status === 'completed' && !job.approved_at && !job.locked;
   const done = !editing && (job.locked || !['booked', 'in_progress'].includes(job.status));
   const addr = encodeURIComponent(`${p.address_line}, ${p.suburb} QLD ${p.postcode || ''}`);
-  const notes = [['Agent', p.clients?.notes], ['Property', p.notes], ['Keys / access', p.access_notes], ['Tenant', t.notes], ['From tenant (always)', t.tenant_notes], ['From tenant (this visit)', job.tenant_note], ['Other tenant phones', (t.extra_phones || []).join(', ')], ['Job', job.notes]].filter(n => n[1]);
+  const notes = [['Agent', p.clients?.notes], ['Property', p.notes], ['Key number', p.key_number], ['Keys / access', p.access_notes], ['Tenant', t.notes], ['From tenant (always)', t.tenant_notes], ['From tenant (this visit)', job.tenant_note], ['Other tenant phones', (t.extra_phones || []).join(', ')], ['Job', job.notes]].filter(n => n[1]);
   $('#jobBody').innerHTML = `
     <div class="card">
       <h3>${esc(p.address_line)}</h3><div class="muted">${esc(p.suburb)} ${esc(p.postcode)} · ${esc(p.clients?.name)}</div>
