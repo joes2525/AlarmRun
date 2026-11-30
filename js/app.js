@@ -423,7 +423,7 @@ async function openNewProperty() {
         </div>
         <div class="brk"></div>
         <label>Key number<input name="key_number" placeholder="e.g. 480"></label>
-        <label>Levels<input name="storeys" type="number" min="1" value="1"></label>
+        <label>Levels<input name="storeys" type="number" min="1"></label>
         <label>Bedrooms<input name="bedrooms" type="number" min="0"></label>
         <label>Ceiling access<select name="ceiling_access"><option value="">—</option><option>Easy</option><option>Limited</option><option>None</option></select></label>
         <label class="wide">Keys / access notes<input name="access_notes" placeholder="e.g. keys at agency, dog in yard"></label>
@@ -462,6 +462,7 @@ async function openNewProperty() {
     const f = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, String(v).trim()]).filter(([, v]) => v !== ''));
     const prop = { company_id: companyId, state: 'QLD', active: true }, ten = { company_id: companyId }, nc = { company_id: companyId };
     for (const [k, v] of Object.entries(f)) if (k.startsWith('t_')) ten[k.slice(2)] = v; else if (k.startsWith('nc_')) nc[k.slice(3)] = v; else if (k !== 'last_done') prop[k] = v;
+    if (!f.storeys) prop.storeys = null;   // blank stays blank (column defaults to 1)
     if (prop.client_id === '__new') {
       const { data: c, error } = await sb.from('clients').insert(nc).select('id').single();
       if (error) return msg(error.message);
