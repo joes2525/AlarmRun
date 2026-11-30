@@ -145,6 +145,8 @@ Deno.serve(async (req) => {
         from: `${co.sender_name || co.name || "Smoke alarms"} <${FROM_ADDRESS}>`,
         to: String(m.to_address).split(/\s*,\s*/).filter(Boolean),   // entry notices can go to several tenants
         reply_to: co.reply_to_email || undefined,
+        // key lists: copy to the company's own admin (reply-to) email
+        cc: (m.kind ?? "").startsWith("key_list") && co.reply_to_email ? [co.reply_to_email] : undefined,
         subject: m.subject,
         text: m.body,
         attachments,
