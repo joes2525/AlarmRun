@@ -21,8 +21,8 @@ const money = v => v == null ? '' : '$' + Number(v).toFixed(2);
 
 // What each tab lists, what it searches, how it sorts
 const views = {
-  clients: { table:'clients', select:'id,name,type,billing_email,key_list_email,phone', search:'name', order:'name', asc:true,
-    cols:[['Name','name'],['Type','type'],['Billing email','billing_email'],['Key list email','*',r => r.type === 'agency' ? `${esc(r.key_list_email || '')}${r.key_list_email ? '' : '<span class="muted">same as billing</span>'} <a href="#" data-kledit="${r.id}" data-v="${esc(r.key_list_email || '')}">edit</a>` : '', 'html'],['Phone','phone']] },
+  clients: { table:'clients', select:'id,name,type,billing_email,general_email,phone', search:'name', order:'name', asc:true, click:true,
+    cols:[['Name','name'],['Type','type',t => CTYPE[t] || t || ''],['Accounts email','billing_email'],['General email','general_email'],['Phone','phone']] },
   properties: { table:'properties', select:'id,address_line,suburb,postcode,photo,clients(name),tenancies(tenant_names,owner_occupied,lease_start)', search:'address_line', order:'address_line', asc:true, click:true,
     after: async rows => { const { data } = await sb.from('property_due').select('id,last_done,due_date').in('id', rows.map(r => r.id));
       const m = Object.fromEntries((data || []).map(d => [d.id, d])); const url = await photoUrls(rows.map(r => r.photo)); rows.forEach(r => { r.last_done = m[r.id]?.last_done; r.due = m[r.id]?.due_date; r.pic = url(r.photo); }); },
@@ -129,6 +129,69 @@ function propHistory(evs, jch, notices, tchanges, jobs) {
   return `<table id="propHist"><tr><th>When</th><th>What</th><th>Who</th></tr>${rows.map(r => `<tr data-hc="${r.cat}"><td style="white-space:nowrap">${when(r.at)}</td><td style="white-space:normal">${r.html}</td><td>${esc(r.who || '')}</td></tr>`).join('')}</table>`;
 }
 
+// ---------- Client card: details, emails by purpose, preferences, properties, jobs, invoices ----------
+const CTYPE = { agency: 'Agency', landlord: 'Private owner (landlord)', owner_occupier: 'Owner occupier', other: 'Other' };
+const CEMAILS = [['general_email', 'Reception / general', 'used when any email below is blank'], ['billing_email', 'Accounts / invoices'],
+  ['cert_email', 'Compliance certificates'], ['key_list_email', 'Key lists'], ['work_order_email', 'Work orders / maintenance']];
+document.querySelector('main').addEventListener('click', e => { const a = e.target.closest('a[data-client]'); if (a) { e.preventDefault(); openClient(a.dataset.client); } });
+async function openClient(id) {
+  scrollTo(0, 0);
+  $('#listArea').classList.add('hidden'); $('#detail').classList.remove('hidden');
+  document.querySelectorAll('.tab form').forEach(f => f.classList.add('hidden'));
+  const { data: c, error } = await sb.from('clients').select('*').eq('id', id).single();
+  if (error) return msg(error.message);
+  const [{ data: props, count }, { data: due }, { data: jobs }, { data: invs }] = await Promise.all([
+    sb.from('properties').select('id,address_line,suburb,owner_name,key_number,active', { count: 'exact' }).eq('client_id', id).order('suburb').order('address_line').limit(500),
+    sb.from('property_due').select('id,due_date,due_reason,has_open_job,last_done').eq('agency', c.name),
+    sb.from('jobs').select('id,job_type,status,scheduled_start,properties!inner(id,address_line,suburb,client_id),inspectors(name)').eq('properties.client_id', id)
+      .in('status', ['to_book', 'booked', 'in_progress']).order('scheduled_start', { ascending: true, nullsFirst: true }).limit(200),
+    sb.from('invoices').select('number,amount_ex_gst,gst,status,created_at').eq('client_id', id).order('created_at', { ascending: false }).limit(50)]);
+  const dm = Object.fromEntries((due || []).map(d => [d.id, d]));
+  const soon = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  const dueList = (props || []).filter(p => p.active !== false && dm[p.id] && !dm[p.id].has_open_job && dm[p.id].due_date <= soon)
+    .sort((a, b) => dm[a.id].due_date.localeCompare(dm[b.id].due_date));
+  const chk = (n, t) => `<label class="chk"><input type="checkbox" name="${n}"${c[n] ? ' checked' : ''}> ${t}</label>`;
+  const sel = (n, opts) => `<select name="${n}">${opts.map(([v, t]) => `<option value="${v}"${c[n] === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const addr = p => `<a href="#" data-prop="${p.id}">${esc(p.address_line)}, ${esc(p.suburb || '')}</a>`;
+  $('#detailBody').innerHTML = `
+    <h2>${esc(c.name)} <span class="muted" style="font-size:15px">${esc(CTYPE[c.type] || c.type || '')}</span></h2>
+    <form id="clientForm" class="newprop">
+      <fieldset><legend>Details</legend>
+        <label>Name *<input name="name" required value="${esc(c.name)}"></label>
+        <label>Type${sel('type', Object.entries(CTYPE))}</label>
+        <label>Phone<input name="phone" value="${esc(c.phone || '')}"></label>
+        <label>ABN<input name="abn" value="${esc(c.abn || '')}"></label>
+        <label class="wide">Address<input name="address" value="${esc(c.address || '')}"></label>
+        <label class="wide">Notes<textarea name="notes" rows="2">${esc(c.notes || '')}</textarea></label></fieldset>
+      <fieldset><legend>Emails</legend>
+        ${CEMAILS.map(([n, t, h]) => `<label>${t}<input type="email" name="${n}" value="${esc(c[n] || '')}" placeholder="${h || 'blank = general email'}"></label>`).join('')}</fieldset>
+      <fieldset><legend>Sending</legend>
+        <div>${chk('email_invoices', 'Email invoices')}<br>${sel('invoice_mode', [['per_job', 'One invoice per job'], ['monthly', 'Monthly statement']])}</div>
+        <div>${chk('email_certs', 'Email compliance certificates')}<br>${sel('certs_with', [['invoice', 'With the invoice'], ['separate', 'Separately']])}</div>
+        <div>${chk('send_key_lists', 'Send key lists')}</div>
+        <div>${chk('copy_entry_notices', 'Copy of entry notices to agent')}</div></fieldset>
+      <p><button>Save client</button></p></form>
+    <h3>Properties (${count || 0})</h3>
+    ${props?.length ? `<table><tr><th>Address</th><th>Owner</th><th>Key no.</th><th>Last inspected</th><th>Next due</th></tr>${props.map(p => `<tr${p.active === false ? ' class="muted"' : ''}>
+      <td>${addr(p)}</td><td>${esc(p.owner_name || '')}</td><td>${esc(p.key_number || '')}</td><td>${date(dm[p.id]?.last_done)}</td><td>${date(dm[p.id]?.due_date)}</td></tr>`).join('')}</table>
+      ${count > 500 ? '<p class="muted">First 500 shown – use Properties search for the rest.</p>' : ''}` : '<p class="muted">No properties.</p>'}
+    <h3>Jobs – open (${jobs?.length || 0})</h3>
+    ${jobs?.length ? `<table><tr><th>Date</th><th>Address</th><th>Type</th><th>Status</th><th>Inspector</th></tr>${jobs.map(j => `<tr>
+      <td>${j.status === 'to_book' ? '—' : date(j.scheduled_start)}</td><td>${addr(j.properties)}</td><td>${esc(j.job_type)}</td><td>${esc(j.status.replace('_', ' '))}</td><td>${esc(j.inspectors?.name || '')}</td></tr>`).join('')}</table>` : '<p class="muted">No open jobs.</p>'}
+    <h3>Due in the next 30 days, not booked (${dueList.length})</h3>
+    ${dueList.length ? `<table><tr><th>Due</th><th>Address</th><th>Reason</th></tr>${dueList.map(p => `<tr><td>${date(dm[p.id].due_date)}</td><td>${addr(p)}</td><td>${esc(dm[p.id].due_reason)}</td></tr>`).join('')}</table>` : '<p class="muted">Nothing due.</p>'}
+    <h3>Invoices</h3>
+    ${invs?.length ? `<table><tr><th>Date</th><th>Number</th><th>Amount (inc GST)</th><th>Status</th></tr>${invs.map(v => `<tr><td>${date(v.created_at)}</td><td>${esc(v.number)}</td><td>${money(Number(v.amount_ex_gst) + Number(v.gst || 0))}</td><td>${esc(v.status)}</td></tr>`).join('')}</table>` : '<p class="muted">No invoices yet.</p>'}`;
+  $('#detailBody').querySelectorAll('a[data-prop]').forEach(a => a.onclick = e => { e.preventDefault(); openProperty(a.dataset.prop); });
+  $('#clientForm').onsubmit = async e => {
+    e.preventDefault(); const f = e.target, row = {};
+    ['name', 'type', 'phone', 'abn', 'address', 'notes', 'invoice_mode', 'certs_with', ...CEMAILS.map(x => x[0])].forEach(n => row[n] = f[n].value.trim() || null);
+    ['email_invoices', 'email_certs', 'send_key_lists', 'copy_entry_notices'].forEach(n => row[n] = f[n].checked);
+    const { error } = await sb.from('clients').update(row).eq('id', id);
+    msg(error ? error.message : 'Client saved'); if (!error) { loadClientPick(); openClient(id); }
+  };
+}
+
 // Property detail: info + alarms + history
 let alarmEditing = false;
 async function openProperty(id) {
@@ -158,7 +221,7 @@ async function openProperty(id) {
     <div class="phead">${pic ? `<img src="${pic}" alt="">` : '<div class="nophoto">🏠</div>'}
       <label class="photobtn"><input type="file" accept="image/*" id="propPhoto" hidden>📷 ${pic ? 'Change' : 'Add'} photo</label></div>
     <h2>${esc(p.address_line)}, ${esc(p.suburb)} ${esc(p.postcode)}</h2>
-    <p><b>${p.clients?.type === 'agency' ? 'Agency' : 'Client'}:</b> ${esc(p.clients?.name)} &nbsp;
+    <p><b>${p.clients?.type === 'agency' ? 'Agency' : 'Client'}:</b> ${p.client_id ? `<a href="#" data-client="${p.client_id}">${esc(p.clients?.name)}</a>` : ''} &nbsp;
       <b>Owner:</b> ${esc(p.owner_name || (p.clients?.type !== 'agency' ? p.clients?.name || '' : 'c/- ' + (p.clients?.name || '')))} <a href="#" id="ownerEdit">edit</a> &nbsp;
       <b>Key no.:</b> ${esc(p.key_number || '—')} <a href="#" id="keyEdit">edit</a><br>
     <b>Notes:</b> ${esc(p.access_notes)}</p>
@@ -1416,15 +1479,7 @@ document.querySelectorAll('form[data-table]').forEach(form => form.addEventListe
   msg(''); form.reset(); loadList(); if (form.dataset.table === 'clients') loadClientPick();
 }));
 
-$('#list').addEventListener('click', async e => {
-  const a = e.target.closest('[data-kledit]'); if (!a) return;
-  e.preventDefault();
-  const v = prompt('Email for key lists (leave blank to use the billing email)', a.dataset.v);
-  if (v === null) return;
-  const { error } = await sb.from('clients').update({ key_list_email: v.trim() || null }).eq('id', a.dataset.kledit);
-  msg(error ? error.message : 'Key list email saved'); if (!error) loadList();
-});
-$('#list').addEventListener('click', e => { const tr = e.target.closest('tr.click'); if (tr && e.target.tagName !== 'SELECT') openProperty(tr.dataset.id); });
+$('#list').addEventListener('click', e => { const tr = e.target.closest('tr.click'); if (tr && e.target.tagName !== 'SELECT') (tab === 'clients' ? openClient : openProperty)(tr.dataset.id); });
 $('#list').addEventListener('change', async e => {
   const id = e.target.dataset.job; if (!id) return;
   const { error } = await sb.from('jobs').update({ status: e.target.value }).eq('id', id);

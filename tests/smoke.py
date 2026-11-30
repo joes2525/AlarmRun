@@ -133,6 +133,8 @@ def main():
         step('Edit a price and save', lambda: (page.fill('#pxLists input[data-f="price"]', '90'), page.click('#pxSave')))
         step('Documents page', lambda: (tab('documents'), page.wait_for_selector('#docList th', timeout=3000)))
         step('Add property screen opens', lambda: (tab('properties'), page.click('#newPropBtn'), page.wait_for_selector('#newProp input[name=address_line]', timeout=3000), page.click('#newPropCancel')))
+        step('Client card opens and saves', lambda: (tab('clients'), page.evaluate("openClient('c1')"), page.wait_for_selector('#clientForm input[name=general_email]', timeout=3000),
+             page.fill('#clientForm input[name=name]', 'Evolve'), page.click('#clientForm button'), page.wait_for_timeout(300), page.click('#back')))
         for t in ['clients', 'properties', 'inspectors']:
             step(f'{t} list', lambda t=t: tab(t))
         step('Staff table lists everyone', lambda: (page.wait_for_selector('#staffTable tr[data-staff]', timeout=3000),

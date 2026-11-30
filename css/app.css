@@ -196,3 +196,4 @@ button.danger{color:#c0392b}
 #staffDlg form{display:block;border:0;padding:0;margin:0;background:none;box-shadow:none;max-width:none}
 
 .histChips{margin-left:8px;font-weight:normal}.histChips button.on{background:var(--navy);color:#fff}
+.newprop textarea{width:100%;box-sizing:border-box;font:inherit}
