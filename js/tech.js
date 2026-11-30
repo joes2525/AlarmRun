@@ -15,20 +15,23 @@ let companyId = null, inspectorId = null, day = iso(new Date()), job = null;
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return show('login');
-  const { data: m, error } = await sb.from('memberships').select('company_id,role').limit(1);
-  if (error || !m?.length) return msg(error?.message || 'Your login is not linked to a company yet');
-  companyId = m[0].company_id;
-  const { data: ins } = await sb.from('inspectors').select('id,name,user_id').eq('active', true).order('name');
-  const mine = (ins || []).find(i => i.user_id === session.user.id);
-  if (mine) { inspectorId = mine.id; inspectorName = mine.name; }
-  else if (['owner', 'admin'].includes(m[0].role)) {     // office staff can view any inspector's run
-    const pick = $('#asInspector');
-    pick.innerHTML = ins.map(i => `<option value="${i.id}">Viewing as: ${esc(i.name)}</option>`).join('');
-    pick.value = ins.some(i => i.id === store.get('asInspector')) ? store.get('asInspector') : ins[0]?.id;
-    pick.hidden = false; inspectorId = pick.value; inspectorName = ins.find(i => i.id === inspectorId)?.name || '';
-    pick.onchange = () => { inspectorId = pick.value; inspectorName = ins.find(i => i.id === inspectorId)?.name || ''; store.set('asInspector', inspectorId); loadHome(); };
-  } else return msg('Your login is not linked to an inspector yet – ask the office');
-  const { data: areas } = await sb.from('suburb_areas').select('suburb,area');
+  // my staff row (permissions), everyone who inspects and the areas, in one round trip
+  const [{ data: mine0, error }, { data: ins }, { data: areas }] = await Promise.all([
+    sb.from('inspectors').select('id,name,perms,company_id,user_id').eq('user_id', session.user.id).eq('active', true).limit(1),
+    sb.from('inspectors').select('id,name').eq('active', true).contains('perms', ['inspect']).order('name'),
+    sb.from('suburb_areas').select('suburb,area')]);
+  const me = (mine0 || []).find(r => r.user_id === session.user.id) || mine0?.[0];
+  if (error || !me) return msg(error?.message || 'Your login is not linked to a company yet – ask the office for an invite');
+  companyId = me.company_id;
+  const p = me.perms || [], office = p.includes('office') || p.includes('owner');
+  if (office) {     // office staff can view any inspector's run
+    const pick = $('#asInspector'), list = ins || [];
+    const def = [store.get('asInspector'), p.includes('inspect') ? me.id : null].find(id => list.some(i => i.id === id)) || list[0]?.id;
+    pick.innerHTML = list.map(i => `<option value="${i.id}">Viewing as: ${esc(i.name)}</option>`).join('');
+    pick.value = def; pick.hidden = false; inspectorId = def; inspectorName = list.find(i => i.id === def)?.name || '';
+    pick.onchange = () => { inspectorId = pick.value; inspectorName = list.find(i => i.id === inspectorId)?.name || ''; store.set('asInspector', inspectorId); loadHome(); };
+  } else if (p.includes('inspect')) { inspectorId = me.id; inspectorName = me.name; }
+  else return msg('Your login doesn\'t include inspections – ask the office');
   (areas || []).forEach(a => areaOf[a.suburb] = a.area);
   loadHome();
 }

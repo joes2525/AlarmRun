@@ -12,9 +12,11 @@ day = lambda n: (monday + dt.timedelta(days=n)).isoformat()
 
 FAKE = r"""
 window.__DATA = {
-  memberships: [{ company_id: 'c1', role: 'owner', companies: { name: 'Test Co' } }],
+  memberships: [{ company_id: 'c1', user_id: 'u1', role: 'owner', companies: { name: 'Test Co' } }],
+  staff_invites: [],
   companies: [{ name: 'Test Co', sender_name: 'Test Co', sender_code: 'test', reply_to_email: 't@x.com' }],
-  inspectors: [{ id: 'i1', name: 'Liam', daily_capacity: 18 }, { id: 'i2', name: 'Grant', daily_capacity: 18 }],
+  inspectors: [{ id: 'i1', name: 'Liam', first_name: 'Liam', daily_capacity: 18, active: true, user_id: 'u1', company_id: 'c1', perms: ['owner', 'inspect'], companies: { name: 'Test Co' } },
+               { id: 'i2', name: 'Grant', first_name: 'Grant', email: 'grant@x.com', daily_capacity: 18, active: true, user_id: null, company_id: 'c1', perms: ['inspect'] }],
   suburb_areas: [{ suburb: 'COOMERA', area: 'Coomera Area' }],
   schedule_queue: [
     { reason: 'Annual', property_id: 'p1', job_id: null, address_line: '1 Test St', suburb: 'COOMERA', postcode: '4209', agency: 'Evolve', area: 'Coomera Area', last_done: '2025-01-01', due_date: '2026-01-01', notes: null },
@@ -54,7 +56,8 @@ function builder(table) {
   return b;
 }
 window.supabase = { createClient: () => ({
-  auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', email: 'test@x.com' } } } }), getUser: async () => ({ data: { user: { id: 'u1' } } }), signOut: async () => ({}) },
+  auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', email: 'test@x.com' } } } }), getUser: async () => ({ data: { user: { id: 'u1' } } }), signOut: async () => ({}),
+    signInWithOtp: async (a) => { window.__CALLS.push(['otp', a.email, a.options.emailRedirectTo]); return { error: null }; }, updateUser: async () => ({ error: null }) },
   from: builder, rpc: async (fn, args) => { window.__CALLS.push(['rpc', fn, args]); return { data: 'C123', error: null }; },
   functions: { invoke: async () => ({ data: { sent: 1, failed: 0 }, error: null }) },
   storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrls: async (paths) => ({ data: paths.map(() => ({ signedUrl: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22200%22%3E%3Crect width=%22300%22 height=%22200%22 fill=%22%23b8c4d0%22/%3E%3C/svg%3E' })) }) }) },
@@ -132,8 +135,20 @@ def main():
         step('Add property screen opens', lambda: (tab('properties'), page.click('#newPropBtn'), page.wait_for_selector('#newProp input[name=address_line]', timeout=3000), page.click('#newPropCancel')))
         for t in ['clients', 'properties', 'inspectors']:
             step(f'{t} list', lambda t=t: tab(t))
-        step('Inspectors table has Edit', lambda: (page.wait_for_selector('#insTable button[data-insedit]', timeout=3000), page.locator('#insTable button[data-insedit]').first.click(),
-             page.wait_for_selector('#insTable tr.editing input[name=first_name]', timeout=2000), page.click('#insTable [data-inscancel]')))
+        step('Staff table lists everyone', lambda: (page.wait_for_selector('#staffTable tr[data-staff]', timeout=3000),
+             None if page.locator('#staffTable tr[data-staff]').count() == 2 and 'Owner' in page.inner_text('#staffTable') else errors.append('Staff table wrong')))
+        step('Staff pop-up opens with fields', lambda: (page.locator('#staffTable tr[data-staff]').nth(1).click(), page.wait_for_selector('#staffDlg[open] input[name=first_name]', timeout=2000),
+             None if page.input_value('#staffForm input[name=first_name]') == 'Grant' and page.locator('#staffDlg .insOnly:not([hidden])').count() == 2 else errors.append('Staff pop-up not filled in')))
+        step('Untick Inspections hides home suburb', lambda: (page.locator('#staffPerms input[value=inspect]').uncheck(),
+             None if page.locator('#staffDlg .insOnly:not([hidden])').count() == 0 else errors.append('Home suburb still shown'), page.locator('#staffPerms input[value=inspect]').check()))
+        step('Send invite', lambda: (page.click('#staffInvite'), page.wait_for_timeout(300),
+             None if page.evaluate("__CALLS.some(c => c[0]==='rpc' && c[1]==='send_staff_invite') && __CALLS.some(c => c[0]==='otp' && c[2].includes('invite='))") else errors.append('Invite not sent')))
+        step('Add staff pop-up + Office preset', lambda: (page.click('#staffAddBtn'), page.wait_for_selector('#staffDlg[open]', timeout=2000), page.click('[data-preset="office"]'),
+             None if page.locator('#staffPerms input:checked').count() == 1 and page.locator('#staffDlg .insOnly:not([hidden])').count() == 0 else errors.append('Preset wrong'),
+             page.fill('#staffForm input[name=first_name]', 'Olive'), page.click('#staffSave'), page.wait_for_timeout(300),
+             None if page.evaluate("__CALLS.some(c => c[0]==='inspectors' && c[1]==='insert')") else errors.append('Add staff: no insert')))
+        step('Remove access warns about jobs', lambda: (page.locator('#staffTable tr[data-staff]').nth(1).click(), page.wait_for_selector('#staffDlg[open]', timeout=2000), page.click('#staffRemove'), page.wait_for_timeout(300),
+             None if page.evaluate("__CALLS.some(c => c[0]==='jobs' && c[1]==='update')") and not page.locator('#staffDlg[open]').count() else errors.append('Remove access did not unbook/close')))
         step('Availability grid toggles', lambda: (page.wait_for_selector('#availGrid td[data-day]', timeout=2000), page.locator('#availGrid td[data-day]').first.click(),
              None if page.locator('#availGrid td.off').count() >= 17 else errors.append('Availability toggle failed')))
         # ---- certificate preview ----

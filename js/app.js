@@ -3,7 +3,7 @@ const sb = supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY);
 const PAGE = 50;
 let companyId = null, tab = 'clients', page = 0, term = '';
 const $ = s => document.querySelector(s);
-const show = id => { ['login','setup','app'].forEach(s => $('#'+s).classList.toggle('hidden', s !== id)); document.querySelector('body>h1').hidden = id === 'app'; };
+const show = id => { ['login','setup','welcome','app'].forEach(s => $('#'+s).classList.toggle('hidden', s !== id)); document.querySelector('body>h1').hidden = id === 'app'; };
 const msg = t => $('#msg').textContent = t || '';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const get = (r, p) => p.split('.').reduce((o, k) => o && o[k], r);
@@ -41,19 +41,48 @@ const views = {
     cols:[['Number','number'],['Client','clients.name'],['Ex GST','amount_ex_gst',money],['GST','gst',money],['Status','status'],['Due','due_date',date]] },
 };
 
+// Who I am in this company: my staff row and its permission ticks (owner = everything)
+let me = { userId: null, staffId: null, perms: [] };
+const can = p => me.perms.includes('owner') || me.perms.includes(p);
+// which permission each page needs (any of)
+const NAV = { home: 'office', properties: 'office', due: 'office', book: 'office', scheduled: 'office', completed: 'office', messages: 'office', tenants: 'office',
+  documents: ['office', 'accounts'], clients: 'office', settings: 'accounts', inspectors: ['office', 'staff'], prices: 'accounts', templates: 'office', docs: 'accounts' };
+
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return show('login');
   $('#who').textContent = session.user.email;
-  const { data, error } = await sb.from('memberships').select('company_id,companies(name)').limit(1);
+  // arrived from an invite email: join that company (the database checks the token, expiry and email)
+  const invite = new URLSearchParams(location.search).get('invite');
+  let joined = null;
+  if (invite) {
+    history.replaceState(null, '', location.pathname);
+    const { data, error } = await sb.rpc('accept_invite', { p_token: invite });
+    if (error) msg(error.message); else joined = data;
+  }
+  const { data, error } = await sb.from('inspectors').select('id,company_id,perms,user_id,companies(name)').eq('user_id', session.user.id).eq('active', true).limit(1);
   if (error) { msg(error.message); return show('setup'); }
-  if (!data.length) return show('setup');
-  companyId = data[0].company_id;
-  $('#who').textContent = `${data[0].companies?.name || ''} · ${session.user.email}`;
-  document.title = `${data[0].companies?.name || 'AlarmRun'} – Office`;
+  const mine = data.find(r => r.user_id === session.user.id) || data[0];
+  if (!mine) return show('setup');
+  me = { userId: session.user.id, staffId: mine.id, perms: mine.perms || [] };
+  companyId = mine.company_id;
+  if (joined) {          // first visit: choose a password, then carry on
+    $('#welcomeTitle').textContent = `Welcome to ${joined.company}`;
+    return show('welcome');
+  }
+  if (!['office', 'accounts', 'staff'].some(can)) {
+    if (can('inspect')) return location.replace('tech.html');
+    msg('Your login has no access yet – ask the office'); return show('login');
+  }
+  $('#who').textContent = `${mine.companies?.name || ''} · ${session.user.email}`;
+  document.title = `${mine.companies?.name || 'AlarmRun'} – Office`;
+  document.querySelectorAll('aside button[data-tab]').forEach(b => { if (![].concat(NAV[b.dataset.tab] || 'office').some(can)) b.hidden = true; });
+  $('#adminToggle').hidden = !document.querySelector('#adminMenu button:not([hidden])');
+  $('#techLink').hidden = !can('inspect') && !can('office');
   show('app');
-  loadClientPick(); loadAlerts(); checkSetup();
-  document.querySelector('aside button[data-tab="home"]').click();
+  if (can('office')) { loadClientPick(); loadAlerts(); }
+  if (can('accounts') || can('staff')) checkSetup();
+  document.querySelector('aside button[data-tab]:not([hidden])').click();
 }
 
 async function loadList() {
@@ -241,7 +270,7 @@ async function loadClientPick() {
 async function checkSetup() {
   const [{ data: c }, { count: ins }] = await Promise.all([
     sb.from('companies').select('abn,electrical_licence,phone,reply_to_email,sender_code,bank_account_name,bank_bsb,bank_account_number').eq('id', companyId).single(),
-    sb.from('inspectors').select('id', { count: 'exact', head: true }).eq('active', true)]);
+    sb.from('inspectors').select('id', { count: 'exact', head: true }).eq('active', true).contains('perms', ['inspect'])]);
   if (!c) return;
   const miss = [['ABN', c.abn], ['electrical licence number', c.electrical_licence], ['company phone', c.phone], ['reply-to email', c.reply_to_email],
     ['email sender code', c.sender_code], ['bank details', c.bank_account_name && c.bank_bsb && c.bank_account_number], ['an active inspector', ins]]
@@ -253,91 +282,113 @@ async function checkSetup() {
     $('#adminMenu').hidden = false; document.querySelector(`aside button[data-tab="${miss.length === 1 && miss[0] === 'an active inspector' ? 'inspectors' : 'settings'}"]`).click(); };
 }
 
-// ---------- Inspectors: list with Edit, add below ----------
-let insRows = [], insEditing = null;
-async function loadInspectors() {
-  const { data, error } = await sb.from('inspectors').select('id,name,first_name,last_name,known_as,email,phone,base_suburb,daily_capacity,active').order('active', { ascending: false }).order('name');
-  if (error) return msg(error.message);
-  insRows = data; drawInspectors();
+// ---------- Staff: one table for everyone (inspectors and office), pop-up editor, invites ----------
+// Permissions are ticks on the staff row; the database enforces who may give what (sql/047).
+const PERMS = [['inspect', 'Inspections', 'inspector app and booking boards'], ['office', 'Office work', 'booking, clients, properties, tenants, messages, approving certificates'],
+  ['accounts', 'Accounts & settings', 'invoices, billing, prices, document wording, company details'], ['staff', 'Manage staff', 'invite, remove, set permissions'], ['owner', 'Owner', 'everything']];
+const STAFF_COLS = 'id,name,first_name,last_name,known_as,email,phone,base_suburb,daily_capacity,active,perms,user_id';
+let staffRows = [], staffLogins = new Set(), staffInvites = {}, staffOpen = null;
+async function loadStaff() {
+  $('#staffArea').hidden = !can('staff');
+  if (!can('staff')) return;
+  const [s, m, i] = await Promise.all([
+    sb.from('inspectors').select(STAFF_COLS).order('active', { ascending: false }).order('name'),
+    sb.from('memberships').select('user_id').eq('company_id', companyId),
+    sb.from('staff_invites').select('staff_id,expires_at').is('accepted_at', null)]);
+  if (s.error) return msg(s.error.message);
+  staffRows = s.data; staffLogins = new Set((m.data || []).map(r => r.user_id));
+  staffInvites = Object.fromEntries((i.data || []).map(r => [r.staff_id, r.expires_at]));
+  drawStaff();
 }
-function drawInspectors() {
-  const inp = (n, v, t = 'text', ph = '') => `<input name="${n}" type="${t}" value="${esc(v ?? '')}" placeholder="${esc(ph)}"${t === 'number' ? ' min="1" style="width:80px"' : ''}>`;
-  $('#insTable').innerHTML = '<tr><th>First name</th><th>Last name</th><th title="Used in entry notices and texts to tenants">Short name</th><th>Email</th><th>Phone</th><th>Home suburb</th><th>Jobs/day</th><th>Active</th><th></th></tr>' +
-    insRows.map(r => r.id === insEditing
-      ? `<tr class="editing" data-id="${r.id}"><td>${inp('first_name', r.first_name ?? r.name)}</td><td>${inp('last_name', r.last_name)}</td>
-          <td>${inp('known_as', r.known_as, 'text', 'same as first name')}</td><td>${inp('email', r.email, 'email')}</td><td>${inp('phone', r.phone)}</td>
-          <td>${inp('base_suburb', r.base_suburb)}</td><td>${inp('daily_capacity', r.daily_capacity, 'number')}</td>
-          <td><input type="checkbox" name="active" style="width:auto"${r.active ? ' checked' : ''}></td>
-          <td style="white-space:nowrap"><button type="button" class="primary" data-inssave="${r.id}">Save</button> <button type="button" data-inscancel>Cancel</button></td></tr>`
-      : `<tr${r.active ? '' : ' class="muted"'}><td>${esc(r.first_name ?? r.name)}</td><td>${esc(r.last_name)}</td>
-          <td>${r.known_as ? esc(r.known_as) : `<span class="muted">${esc(r.first_name ?? '')}</span>`}</td><td>${esc(r.email)}</td><td>${esc(r.phone)}</td><td>${esc(r.base_suburb)}</td>
-          <td>${esc(r.daily_capacity)}</td><td>${r.active ? 'Yes' : 'No'}</td><td><button type="button" data-insedit="${r.id}">Edit</button></td></tr>`).join('');
+const loginState = r => r.user_id && staffLogins.has(r.user_id) ? 'login'
+  : staffInvites[r.id] ? (new Date(staffInvites[r.id]) < new Date() ? 'expired' : 'invited') : 'none';
+function drawStaff() {
+  const tags = r => (r.perms.includes('owner') ? PERMS.filter(([k]) => k === 'owner' || k === 'inspect') : PERMS).filter(([k]) => r.perms.includes(k))
+    .map(([, l]) => `<span class="tag">${l}</span>`).join(' ');
+  const st = { login: '', invited: ' <span class="tag warn">Invited</span>', expired: ' <span class="tag warn">Invite expired</span>', none: ' <span class="tag">No login</span>' };
+  $('#staffTable').innerHTML = '<tr><th>Name</th><th>Email</th><th>Phone</th><th>Access</th><th>Active</th></tr>' +
+    staffRows.map(r => `<tr class="click${r.active ? '' : ' muted'}" data-staff="${r.id}"><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.phone)}</td>
+      <td>${tags(r)}${r.active ? st[loginState(r)] : ''}</td><td>${r.active ? 'Yes' : 'No'}</td></tr>`).join('');
 }
-$('#insTable').onclick = async e => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.insedit) { insEditing = b.dataset.insedit; return drawInspectors(); }
-  if (b.hasAttribute('data-inscancel')) { insEditing = null; return drawInspectors(); }
-  if (b.dataset.inssave) {
-    const tr = b.closest('tr'), row = {};
-    tr.querySelectorAll('input').forEach(i => row[i.name] = i.type === 'checkbox' ? i.checked : (i.value.trim() || null));
-    if (!row.first_name) return msg('First name is required');
-    row.daily_capacity = +row.daily_capacity || 18;
-    const { error } = await sb.from('inspectors').update(row).eq('id', b.dataset.inssave);
-    if (error) return msg(error.message);
-    insEditing = null; inspectors = []; msg('Inspector saved'); loadInspectors(); loadAvail(); checkSetup();
-  }
-};
-$('#insAddBtn').onclick = () => { $('#insAdd').classList.remove('hidden'); $('#insAddBtn').classList.add('hidden'); $('#insAdd').name.focus(); };
-$('#insAddCancel').onclick = () => { $('#insAdd').reset(); $('#insAdd').classList.add('hidden'); $('#insAddBtn').classList.remove('hidden'); };
-$('#insAdd').onsubmit = async e => {
-  e.preventDefault();
-  const row = { company_id: companyId, active: true };
-  for (const [k, v] of new FormData(e.target)) if (String(v).trim()) row[k] = String(v).trim();
-  const { error } = await sb.from('inspectors').insert(row);
-  if (error) return msg(error.message);
-  $('#insAddCancel').onclick(); inspectors = []; msg('Inspector added'); loadInspectors(); loadAvail();
-};
-
-// ---------- Admin staff (same page, below inspectors) ----------
-let admRows = [], admEditing = null;
-async function loadAdmins() {
-  const { data, error } = await sb.from('admin_staff').select('id,first_name,last_name,position,email,phone,active').order('active', { ascending: false }).order('first_name');
-  if (error) return msg(error.message);
-  admRows = data; drawAdmins();
+function openStaff(r) {
+  staffOpen = r || null;
+  const f = $('#staffForm'), row = r || { active: true, perms: [], daily_capacity: 18 };
+  f.reset();
+  for (const k of ['first_name', 'last_name', 'known_as', 'email', 'phone', 'base_suburb', 'daily_capacity'])
+    f[k].value = row[k] ?? (k === 'first_name' ? row.name ?? '' : k === 'daily_capacity' ? 18 : '');
+  f.active.checked = row.active;
+  const owner = can('owner'), locked = !!r && !owner && r.perms.some(p => p === 'owner' || p === 'staff'), self = !!r && r.user_id === me.userId;
+  $('#staffPerms').innerHTML = PERMS.map(([k, l, hint]) => { const ok = !locked && (owner || (k !== 'owner' && k !== 'staff' && me.perms.includes(k)));
+    return `<label class="${ok ? '' : 'off'}" title="${ok ? '' : 'Only someone with this permission (owners for Owner / Manage staff) can give it'}"><input type="checkbox" value="${k}"${row.perms.includes(k) ? ' checked' : ''}${ok ? '' : ' disabled'}> <b>${l}</b> <small class="muted">– ${hint}</small></label>`; }).join('');
+  $('#staffDlg').toggleAttribute('data-readonly', locked);
+  $('#staffDlgTitle').textContent = r ? r.name + (locked ? ' (only an owner can change this person)' : '') : 'Add staff';
+  $('#staffSave').hidden = locked; f.active.disabled = locked || self;
+  const ls = r ? loginState(r) : 'none';
+  $('#staffLogin').textContent = !r ? 'Save, then send an invite so they can log in.' : !r.active ? 'No access. To re-hire: tick Active, Save, then send a new invite.'
+    : ls === 'login' ? (self ? 'This is you.' : 'Has a login.') : ls === 'invited' ? `Invite sent – waiting for them to accept (expires ${date(staffInvites[r.id])}).`
+    : ls === 'expired' ? 'Invite expired – send a new one.' : 'No login yet.';
+  $('#staffInvite').hidden = locked || !r || !r.active || ls === 'login';
+  $('#staffInvite').textContent = ls === 'invited' || ls === 'expired' ? 'Resend invite' : 'Send invite';
+  $('#staffRemove').hidden = locked || !r || !r.active || self;
+  insOnly(); msg('');
+  $('#staffDlg').showModal();
 }
-function drawAdmins() {
-  const inp = (n, v, t = 'text') => `<input name="${n}" type="${t}" value="${esc(v ?? '')}">`;
-  $('#admTable').innerHTML = '<tr><th>First name</th><th>Last name</th><th>Position</th><th>Email</th><th>Phone</th><th>Active</th><th></th></tr>' +
-    (admRows.length ? admRows.map(r => r.id === admEditing
-      ? `<tr class="editing"><td>${inp('first_name', r.first_name)}</td><td>${inp('last_name', r.last_name)}</td><td>${inp('position', r.position)}</td>
-          <td>${inp('email', r.email, 'email')}</td><td>${inp('phone', r.phone)}</td><td><input type="checkbox" name="active" style="width:auto"${r.active ? ' checked' : ''}></td>
-          <td style="white-space:nowrap"><button type="button" class="primary" data-admsave="${r.id}">Save</button> <button type="button" data-admcancel>Cancel</button></td></tr>`
-      : `<tr${r.active ? '' : ' class="muted"'}><td>${esc(r.first_name)}</td><td>${esc(r.last_name)}</td><td>${esc(r.position)}</td><td>${esc(r.email)}</td>
-          <td>${esc(r.phone)}</td><td>${r.active ? 'Yes' : 'No'}</td><td><button type="button" data-admedit="${r.id}">Edit</button></td></tr>`).join('')
-      : '<tr><td colspan="7" class="muted">No admin staff yet.</td></tr>');
+const insOnly = () => document.querySelectorAll('#staffDlg .insOnly').forEach(l => l.hidden = !$('#staffPerms input[value=inspect]').checked);
+function staffValues() {
+  const f = $('#staffForm'), row = {};
+  for (const k of ['first_name', 'last_name', 'known_as', 'email', 'phone', 'base_suburb']) row[k] = f[k].value.trim() || null;
+  if (row.email) row.email = row.email.toLowerCase();
+  row.daily_capacity = +f.daily_capacity.value || 18;
+  row.perms = [...document.querySelectorAll('#staffPerms input:checked')].map(c => c.value);
+  row.active = f.active.checked;
+  return row;
 }
-$('#admTable').onclick = async e => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.admedit) { admEditing = b.dataset.admedit; return drawAdmins(); }
-  if (b.hasAttribute('data-admcancel')) { admEditing = null; return drawAdmins(); }
-  if (b.dataset.admsave) {
-    const row = {};
-    b.closest('tr').querySelectorAll('input').forEach(i => row[i.name] = i.type === 'checkbox' ? i.checked : (i.value.trim() || null));
-    if (!row.first_name) return msg('First name is required');
-    const { error } = await sb.from('admin_staff').update(row).eq('id', b.dataset.admsave);
-    if (error) return msg(error.message);
-    admEditing = null; msg('Staff member saved'); loadAdmins();
-  }
-};
-$('#admAddBtn').onclick = () => { $('#admAdd').classList.remove('hidden'); $('#admAddBtn').classList.add('hidden'); $('#admAdd').first_name.focus(); };
-$('#admAddCancel').onclick = () => { $('#admAdd').reset(); $('#admAdd').classList.add('hidden'); $('#admAddBtn').classList.remove('hidden'); };
-$('#admAdd').onsubmit = async e => {
-  e.preventDefault();
-  const row = { company_id: companyId, active: true };
-  for (const [k, v] of new FormData(e.target)) if (String(v).trim()) row[k] = String(v).trim();
-  const { error } = await sb.from('admin_staff').insert(row);
-  if (error) return msg(error.message);
-  $('#admAddCancel').onclick(); msg('Staff member added'); loadAdmins();
+// Removing someone who inspects: offer to put their future jobs back in Ready to book. Returns job ids to unbook, or null = don't remove.
+async function confirmRemove(r) {
+  if (!confirm(`Remove access for ${r.name}?\nThey're locked out straight away. Their past jobs and certificates stay.`)) return null;
+  if (!r.perms.includes('inspect')) return [];
+  const { data } = await sb.from('jobs').select('id').eq('inspector_id', r.id).in('status', ['booked', 'in_progress']).gte('scheduled_start', iso(new Date()) + 'T00:00');
+  const ids = (data || []).map(j => j.id);
+  return ids.length && confirm(`${r.name} has ${ids.length} booked job${ids.length > 1 ? 's' : ''} from today on.\n\nOK = move them back to Ready to book\nCancel = leave them booked`) ? ids : [];
+}
+const same = (a, b) => (Array.isArray(a) ? [...a].sort().join() : a ?? null) === (Array.isArray(b) ? [...b].sort().join() : b ?? null);
+async function saveStaff() {
+  const old = staffOpen, row = staffValues();
+  if (!row.first_name) { msg('First name is required'); return null; }
+  if (old && Object.keys(row).every(k => same(row[k], old[k]))) { $('#staffDlg').close(); return old; }   // nothing changed
+  let unbookIds = [];
+  if (old?.active && !row.active) { unbookIds = await confirmRemove(old); if (!unbookIds) { $('#staffForm').active.checked = true; return null; } }
+  $('#staffDlg').close();
+  const tmp = { ...(old || { id: 'new', user_id: null }), ...row, name: [row.first_name, row.last_name].filter(Boolean).join(' ') };   // show it straight away
+  staffRows = old ? staffRows.map(x => x === old ? tmp : x) : [...staffRows, tmp]; drawStaff();
+  const q = old ? sb.from('inspectors').update(row).eq('id', old.id) : sb.from('inspectors').insert({ ...row, company_id: companyId });
+  const { data, error } = await q.select(STAFF_COLS).single();
+  if (error) { msg(error.message); loadStaff(); return null; }
+  staffRows = staffRows.map(x => x === tmp ? data : x); drawStaff();
+  if (unbookIds.length) { const { error: e2 } = await unbook(unbookIds); if (e2) msg('Access removed, but the jobs could not be moved: ' + e2.message); else msg(`Access removed; ${unbookIds.length} jobs moved back to Ready to book`); }
+  else msg(old && !row.active ? 'Access removed' : 'Saved');
+  if (row.perms.includes('inspect') || old?.perms.includes('inspect')) { inspectors = []; loadAvail(); checkSetup(); }
+  return data;
+}
+async function sendInvite(r) {
+  staffInvites[r.id] = new Date(Date.now() + 7 * 864e5).toISOString(); drawStaff();      // shows "Invited" straight away
+  const { data: token, error } = await sb.rpc('send_staff_invite', { p_staff: r.id });
+  if (error) { delete staffInvites[r.id]; drawStaff(); return msg(error.message); }
+  const back = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '') + 'index.html?invite=' + token;
+  const { error: e2 } = await sb.auth.signInWithOtp({ email: r.email, options: { emailRedirectTo: back, shouldCreateUser: true } });
+  msg(e2 ? `Invite created, but the email failed: ${e2.message}` : `Invite sent to ${r.email} – the link works for 7 days`);
+}
+$('#staffTable').onclick = e => { const tr = e.target.closest('tr[data-staff]'); if (tr) openStaff(staffRows.find(r => r.id === tr.dataset.staff)); };
+$('#staffAddBtn').onclick = () => openStaff(null);
+$('#staffPerms').onchange = insOnly;
+document.querySelector('#staffDlg .presets').onclick = e => { const p = e.target.dataset.preset; if (p == null) return;
+  const want = p.split(','); document.querySelectorAll('#staffPerms input:not(:disabled)').forEach(c => c.checked = want.includes(c.value)); insOnly(); };
+$('#staffForm').onsubmit = e => { e.preventDefault(); saveStaff(); };
+$('#staffCancel').onclick = () => $('#staffDlg').close();
+$('#staffRemove').onclick = () => { $('#staffForm').active.checked = false; saveStaff(); };
+$('#staffInvite').onclick = async () => {
+  if (!$('#staffForm').email.value.trim()) return alert('Add an email address first');
+  const r = await saveStaff(); if (r) sendInvite(r);
 };
 
 // ---------- Add property: full screen with client, tenancy and last inspection ----------
@@ -426,7 +477,7 @@ async function openSchedule() {
   if (!weekStart) weekStart = planWeek(14);
   if (!inspectors.length) {
     const [{ data: ins }, { data: areas }] = await Promise.all([
-      sb.from('inspectors').select('id,name,daily_capacity').eq('active', true).order('name'),
+      sb.from('inspectors').select('id,name,daily_capacity').eq('active', true).contains('perms', ['inspect']).order('name'),
       sb.from('suburb_areas').select('suburb,area')]);
     inspectors = ins || [];
     (areas || []).forEach(a => areaOf[a.suburb] = a.area);
@@ -1110,7 +1161,7 @@ let availIns = [], availOffset = 0;   // offset in weeks from this week
 async function loadAvail() {
   const t0 = new Date(); t0.setHours(0, 0, 0, 0); t0.setDate(t0.getDate() - ((t0.getDay() + 6) % 7) + availOffset * 7);
   const dt = k => { const d = new Date(t0); d.setDate(d.getDate() + k); return d; };
-  const [{ data, error }, { data: od }] = await Promise.all([sb.from('inspectors').select('id,name').eq('active', true).order('name'),
+  const [{ data, error }, { data: od }] = await Promise.all([sb.from('inspectors').select('id,name').eq('active', true).contains('perms', ['inspect']).order('name'),
     sb.from('inspector_days').select('inspector_id,day,available').gte('day', iso(dt(0))).lte('day', iso(dt(27)))]);
   if (error) return msg(error.message);
   (od || []).forEach(r => dayOverrides[r.inspector_id + '|' + r.day] = r.available);
@@ -1153,7 +1204,7 @@ async function loadHome() {
     cnt(head('tenancies').gte('lease_end', today).lte('lease_end', in30).is('vacate_date', null)),
     sb.from('jobs').select('inspector_id,status').gte('scheduled_start', today + 'T00:00').lte('scheduled_start', today + 'T23:59')
       .in('status', ['booked', 'in_progress', 'completed', 'no_access']).then(r => r.data || []),
-    sb.from('inspectors').select('id,name,daily_capacity').eq('active', true).order('name').then(r => r.data || [])]);
+    sb.from('inspectors').select('id,name,daily_capacity').eq('active', true).contains('perms', ['inspect']).order('name').then(r => r.data || [])]);
   const ready = unassigned + staged.size;
   drawHomeCharts(ins);
   const h = new Date().getHours();
@@ -1229,6 +1280,13 @@ $('#loginForm').addEventListener('submit', async e => {
   start();
 });
 
+$('#pwForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const { error } = await sb.auth.updateUser({ password: e.target.password.value });
+  if (error) return msg(error.message);
+  msg('Password saved'); start();
+});
+
 $('#setupForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -1288,7 +1346,7 @@ document.querySelectorAll('aside button[data-tab]').forEach(b => b.onclick = () 
   $('#toArea').classList.toggle('hidden', tab !== 'scheduled');
   if (tab === 'scheduled') { $('#schedSide').append($('#dayView'), $('#toArea')); }
   else { $('#week').after($('#dayView')); }
-  if (tab === 'inspectors') { $('#listArea').classList.add('hidden'); loadAvail(); loadAdmins(); return loadInspectors(); }
+  if (tab === 'inspectors') { $('#listArea').classList.add('hidden'); loadAvail(); return loadStaff(); }
   if (tab === 'home') { $('#listArea').classList.add('hidden'); return loadHome(); }
   if (tab === 'completed') { $('#listArea').classList.add('hidden'); return loadCompleted(); }
   if (tab === 'prices') { $('#listArea').classList.add('hidden'); return loadPrices(); }
@@ -1303,7 +1361,7 @@ document.querySelectorAll('aside button[data-tab]').forEach(b => b.onclick = () 
 // Keep several open windows in step: reload the current table when you come back to a window
 const reloaders = { home: () => loadHome(), completed: () => loadCompleted(), documents: () => loadDocs(), messages: () => loadMessages(),
   due: () => openSchedule(), book: () => openSchedule(), scheduled: () => openSchedule(),
-  clients: () => loadList(), properties: () => loadList(), tenants: () => loadList(), inspectors: () => loadInspectors() };
+  clients: () => loadList(), properties: () => loadList(), tenants: () => loadList(), inspectors: () => { loadAvail(); loadStaff(); } };
 let leftAt = 0;
 const refreshTab = () => {
   if (!companyId || !$('#detail').classList.contains('hidden')) return;     // not signed in / property open

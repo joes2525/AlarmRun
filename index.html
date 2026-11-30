@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AlarmRun – Office</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=2611301057">
+<link rel="stylesheet" href="css/app.css?v=2611301142">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=2611301057"></script>
+<script src="config.js?v=2611301142"></script>
 </head>
 <body>
 <h1>AlarmRun – Office</h1>
@@ -28,6 +28,16 @@
     <input name="company" placeholder="Company name" required>
     <input name="name" placeholder="Your name" required>
     <button>Create company</button>
+  </form>
+  <p class="muted">Joining an existing company? Open the link in your invite email instead.</p>
+</section>
+
+<section id="welcome" class="hidden">
+  <h2 id="welcomeTitle">Welcome</h2>
+  <p>Choose a password so you can sign in next time.</p>
+  <form id="pwForm">
+    <input name="password" type="password" placeholder="New password (8+ characters)" minlength="8" required autocomplete="new-password">
+    <button class="primary">Save password</button>
   </form>
 </section>
 
@@ -52,7 +62,7 @@
       <button data-tab="templates">Message templates</button>
       <button data-tab="docs">Document wording</button>
     </div>
-    <a href="tech.html" style="color:#cfd8e3;padding:8px 10px;margin-top:auto">📱 Inspector app</a>
+    <a href="tech.html" id="techLink" style="color:#cfd8e3;padding:8px 10px;margin-top:auto">📱 Inspector app</a>
     <button id="logout">Log out</button>
   </aside>
   <main>
@@ -118,30 +128,34 @@
     <p id="availNow" style="margin:0 0 6px;color:#555"></p>
     <p style="margin:0 0 6px"><button type="button" id="availPrev">◀ 4 weeks</button> <button type="button" id="availToday">This week</button> <button type="button" id="availNext">4 weeks ▶</button></p>
     <table id="availGrid" class="grp avail"></table>
-    <h3>Inspectors</h3>
-    <table id="insTable"></table>
-    <p><button type="button" id="insAddBtn" class="primary">+ Add inspector</button></p>
-    <form id="insAdd" class="hidden">
-      <input name="first_name" placeholder="First name" required>
-      <input name="last_name" placeholder="Last name">
-      <input name="known_as" placeholder="Short name (optional, e.g. Mick)">
-      <input name="email" type="email" placeholder="Email">
-      <input name="phone" placeholder="Phone">
-      <input name="base_suburb" placeholder="Home suburb">
-      <input name="daily_capacity" type="number" placeholder="Jobs per day" value="18" min="1">
-      <button class="primary">Save inspector</button> <button type="button" id="insAddCancel">Cancel</button>
-    </form>
-    <h3>Admin staff</h3>
-    <table id="admTable"></table>
-    <p><button type="button" id="admAddBtn" class="primary">+ Add admin staff</button></p>
-    <form id="admAdd" class="hidden">
-      <input name="first_name" placeholder="First name" required>
-      <input name="last_name" placeholder="Last name">
-      <input name="position" placeholder="Position (e.g. Office manager)">
-      <input name="email" type="email" placeholder="Email">
-      <input name="phone" placeholder="Phone">
-      <button class="primary">Save staff member</button> <button type="button" id="admAddCancel">Cancel</button>
-    </form>
+    <div id="staffArea">
+    <h3>Staff <small style="font-weight:normal;color:#555">– click a person to edit, invite or remove.</small></h3>
+    <table id="staffTable"></table>
+    <p><button type="button" id="staffAddBtn" class="primary">+ Add staff</button></p>
+    </div>
+    <dialog id="staffDlg">
+      <form id="staffForm" method="dialog">
+        <h3 id="staffDlgTitle">Staff member</h3>
+        <div class="sgrid">
+          <label>First name<input name="first_name" required></label>
+          <label>Last name<input name="last_name"></label>
+          <label title="Used in entry notices and texts to tenants">Short name<input name="known_as" placeholder="same as first name"></label>
+          <label>Email<input name="email" type="email"></label>
+          <label>Phone<input name="phone"></label>
+          <label class="insOnly">Home suburb<input name="base_suburb"></label>
+          <label class="insOnly">Jobs per day<input name="daily_capacity" type="number" min="1" value="18"></label>
+        </div>
+        <p class="presets">Quick pick: <button type="button" data-preset="inspect">Inspector</button> <button type="button" data-preset="office">Office staff</button>
+          <button type="button" data-preset="office,accounts,staff">Admin</button> <button type="button" data-preset="office,accounts,staff,owner">Owner</button></p>
+        <div id="staffPerms" class="perms"></div>
+        <label class="act"><input type="checkbox" name="active"> Active <small class="muted">(untick to remove access – their jobs and certificates stay)</small></label>
+        <p id="staffLogin" class="muted"></p>
+        <p class="btns"><button class="primary" value="save" id="staffSave">Save</button>
+          <button type="button" id="staffInvite">Send invite</button>
+          <button type="button" id="staffRemove" class="danger">Remove access</button>
+          <button type="button" id="staffCancel">Cancel</button></p>
+      </form>
+    </dialog>
   </div>
 
   <div id="tab-home" class="tab hidden">
@@ -302,6 +316,6 @@
   </main>
 </section>
 
-<script src="js/app.js?v=2611301057"></script>
+<script src="js/app.js?v=2611301142"></script>
 </body>
 </html>

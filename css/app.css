@@ -171,3 +171,24 @@ main button.r{background:#fbe5e4;color:var(--bad);border-color:#f3c2bf}
 .setup-banner{background:#c8312b;color:#fff;padding:10px 14px;border-radius:10px;margin:-10px 0 16px;font-size:14px}
 .setup-banner a{color:#fff;font-weight:700;margin-left:8px}
 main:has(#setupBanner:not([hidden])) .phead{margin-top:0}
+/* Staff pop-up */
+#staffDlg{border:0;border-radius:10px;padding:18px 20px;max-width:560px;width:calc(100% - 32px);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+#staffDlg::backdrop{background:rgba(15,23,42,.45)}
+#staffDlg h3{margin:0 0 10px}
+#staffDlg .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+#staffDlg label{display:flex;flex-direction:column;font-size:13px;color:#555;gap:2px}
+#staffDlg .sgrid input{font-size:14px;padding:5px}
+#staffDlg .perms{display:grid;gap:4px;margin:8px 0}
+#staffDlg .perms label,#staffDlg label.act{flex-direction:row;align-items:center;gap:6px;font-size:14px;color:#222}
+#staffDlg .perms label.off{color:#aaa}
+#staffDlg .presets{margin:12px 0 4px;font-size:13px}
+#staffDlg .presets button{font-size:12px}
+#staffDlg .btns{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0}
+#staffDlg .btns #staffCancel{margin-left:auto}
+#staffDlg[data-readonly] input,#staffDlg[data-readonly] .presets{pointer-events:none;opacity:.6}
+button.danger{color:#c0392b}
+#staffTable tr.muted td{color:#999}
+.tag.ok{background:#dcf3e1;color:#1e7b34}.tag.warn{background:#fff1cc;color:#8a5a00}
+@media (max-width:560px){#staffDlg .sgrid{grid-template-columns:1fr}}
+.muted{color:#888}
+#staffDlg form{display:block;border:0;padding:0;margin:0;background:none;box-shadow:none;max-width:none}
