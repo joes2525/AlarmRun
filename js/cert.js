@@ -13,7 +13,7 @@ async function load() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return $('#msg').textContent = 'Please log in to the office app first';
   const { data: j, error } = await sb.from('jobs').select(`id, company_id, completed_at, scheduled_start, outcome, outcome_notes, approved_at,
-      blind_cleats, blind_cleats_needed, safety_switch, safety_switch_notes, comment_photo,
+      blind_cleats, blind_cleats_needed, blind_cleats_price, safety_switch, safety_switch_notes, comment_photo,
       properties(address_line, suburb, postcode, photo, owner_name, storeys, bedrooms, clients(name, type, billing_email)),
       inspectors(name), certificates(number, compliant, issued_at),
       alarm_checks(action, replace_reason, quote, photo_path, action_price, alarms(location, sensor_type, power_source, brand, expiry_date))`).eq('id', id).single();
@@ -73,6 +73,10 @@ async function load() {
   // tax invoice in front when extra (priced) work was done
   const lines = checks.filter(c => Number(c.action_price) > 0).map(c => ({
     desc: `${c.action === 'Replaced' && c.replace_reason ? `Replaced smoke alarm (${c.replace_reason})` : c.action} – ${c.alarms?.location || ''}`, amt: Number(c.action_price) }));
+  if (j.blind_cleats === 'Installed' && Number(j.blind_cleats_price) > 0) {   // price saved on the job when installed
+    const n = Number(j.blind_cleats_needed) || 1;
+    lines.push({ desc: `Blind cord safety cleats installed ×${n} @ $${Number(j.blind_cleats_price).toFixed(2)}`, amt: n * Number(j.blind_cleats_price) });
+  }
   $('#inv').hidden = !lines.length;
   if (lines.length) {
     const total = lines.reduce((t, l) => t + l.amt, 0), gst = total / 11, m = v => '$' + v.toFixed(2);

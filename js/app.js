@@ -1189,7 +1189,9 @@ async function loadCompleted() {
       (l[d + '|' + k.action_price] ??= { d, p: Number(k.action_price), n: 0 }).n++; });
   }
   const money = n => '$' + n.toFixed(2);
-  const invoice = r => { const ls = Object.values(inv[r.id] || {}); if (!ls.length) return '';
+  const invoice = r => { const ls = Object.values(inv[r.id] || {});
+    if (r.blind_cleats === 'Installed' && Number(r.blind_cleats_price) > 0) ls.push({ d: 'Blind cleats installed', p: Number(r.blind_cleats_price), n: Number(r.blind_cleats_needed) || 1 });
+    if (!ls.length) return '';
     return '<b>Invoice:</b> ' + ls.map(l => esc(`${l.d} ×${l.n} @ ${money(l.p)} = ${money(l.p * l.n)}`)).join('<br>') +
       `<br><b>Total ${money(ls.reduce((t, l) => t + l.p * l.n, 0))}</b> <small>inc GST</small>`; };
   const edited = r => edits[r.id] ? `<br><span class="tag" title="${esc(edits[r.id].map(c => `${c.by_name || '?'} ${new Date(c.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}:\n${c.what}`).join('\n\n'))}">✎ Edited (${edits[r.id].length})</span>` : '';
