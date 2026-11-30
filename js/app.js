@@ -112,6 +112,23 @@ async function loadList() {
     }).join('') + '</tr>').join('');
 }
 
+// Property history / ledger rows
+function propHistory(evs, jch, notices, tchanges, jobs) {
+  const cert = {}; jobs.forEach(j => { const c = j.certificates?.[0] || j.certificates; if (c?.number) cert[j.id] = c; });
+  const mk = { entry_notice: 'Entry notice', entry_notice_changed: 'Entry notice – date changed', reminder: 'Reminder' };
+  const rows = [
+    ...evs.map(e => ({ at: e.at, cat: e.kind === 'property' ? 'chg' : 'insp', who: e.by_name, html: esc(e.what) +
+      (e.kind === 'result' && e.what.startsWith('Inspected') && cert[e.job_id] ? ` · <a href="cert.html?job=${e.job_id}" target="_blank">${esc(cert[e.job_id].number)}</a>` : '') })),
+    ...jch.map(c => ({ at: c.at, cat: 'chg', who: c.by_name, html: '<b>Inspection edited</b><br>' + esc(c.what).replace(/\n/g, '<br>') })),
+    ...notices.filter(m => m.status === 'sent' || m.status === 'failed').map(m => ({ at: m.sent_at || m.send_after, cat: 'msg', who: '',
+      html: `${mk[m.kind] || esc(m.kind)} (${m.channel === 'sms' ? 'text' : m.channel === 'mail' ? 'letter' : 'email'}) ${m.status === 'failed' ? '<span class="bad">failed</span>' : 'sent'} to ${esc(m.to_name || '')}${m.for_date ? ' – visit ' + date(m.for_date) : ''}` })),
+    ...tchanges.map(c => ({ at: c.at, cat: 'chg', who: 'Tenant', html: esc(c.what) }))
+  ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!rows.length) return '<p class="muted">Nothing recorded yet.</p>';
+  const when = d => new Date(d).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `<table id="propHist"><tr><th>When</th><th>What</th><th>Who</th></tr>${rows.map(r => `<tr data-hc="${r.cat}"><td style="white-space:nowrap">${when(r.at)}</td><td style="white-space:normal">${r.html}</td><td>${esc(r.who || '')}</td></tr>`).join('')}</table>`;
+}
+
 // Property detail: info + alarms + history
 let alarmEditing = false;
 async function openProperty(id) {
@@ -129,6 +146,11 @@ async function openProperty(id) {
       .or('kind.like.entry_notice*,kind.eq.reminder').order('send_after', { ascending: false }).limit(50),
     sb.from('invoices').select('number,amount_ex_gst,gst,status,created_at,clients(name),jobs!inner(property_id)').eq('jobs.property_id', id).order('created_at', { ascending: false }).limit(50)]);
   const notices = nq.data || [], invs = iq.data || [];
+  // history / ledger: property events + office edits + messages + tenant changes, newest first
+  const jobIds = (jobs || []).map(j => j.id);
+  const [{ data: evs }, { data: jch }] = await Promise.all([
+    sb.from('property_events').select('at,by_name,kind,what,job_id').eq('property_id', id).order('at', { ascending: false }).limit(300),
+    jobIds.length ? sb.from('job_changes').select('at,by_name,what,job_id').in('job_id', jobIds).order('at', { ascending: false }).limit(100) : { data: [] }]);
   const changes = (ten || []).length ? (await sb.from('tenant_changes').select('what,at').in('tenancy_id', ten.map(t => t.id)).order('at', { ascending: false }).limit(30)).data || [] : [];
   const today = new Date().toISOString().slice(0,10);
   const pic = (await photoUrls([p.photo]))(p.photo);
@@ -175,10 +197,8 @@ async function openProperty(id) {
       <label>Manufactured <input name="manufacture_date" type="date"></label>
       <button class="primary">Save alarm</button>
     </form>
-    <h3>Inspection history (${jobs.length})</h3>
-    <table><tr><th>Date</th><th>Type</th><th>Status</th><th>Certificate</th><th>Notes</th></tr>
-    ${jobs.map(j => { const c = j.certificates?.[0] || j.certificates; return `<tr><td>${date(j.scheduled_start)}</td><td>${esc(j.job_type)}</td><td>${esc(j.status)}</td>
-      <td>${c?.number ? `<a href="cert.html?job=${j.id}" target="_blank">${esc(c.number)}</a>` + (c.compliant ? ' <span class=good>✓ Compliant</span>' : ' <span class=bad>✗ Non-compliant</span>') : ''}</td><td>${esc(j.notes)}</td></tr>`; }).join('')}</table>
+    <h3>History <span class="histChips"><button type="button" class="small on" data-hf="">All</button> <button type="button" class="small" data-hf="insp">Inspections</button> <button type="button" class="small" data-hf="msg">Messages</button> <button type="button" class="small" data-hf="chg">Changes</button></span></h3>
+    ${propHistory(evs || [], jch || [], notices, changes, jobs || [])}
     <h3>Entry notices (${notices.length})</h3>
     ${notices.length ? `<table id="propNotices"><tr><th>Visit</th><th>Type</th><th>By</th><th>To</th><th>Status</th><th>Sent</th><th></th></tr>${notices.map(m => `<tr>
       <td>${date(m.for_date)}</td><td>${esc((m.kind || '').replace('entry_notice_changed', 'Date changed').replace('entry_notice', 'Entry notice').replace('reminder', 'Reminder'))}</td>
@@ -189,6 +209,10 @@ async function openProperty(id) {
     ${invs.length ? `<table><tr><th>Date</th><th>Number</th><th>Client</th><th>Amount (inc GST)</th><th>Status</th></tr>${invs.map(v => `<tr>
       <td>${date(v.created_at)}</td><td>${esc(v.number)}</td><td>${esc(v.clients?.name)}</td><td>${money(Number(v.amount_ex_gst) + Number(v.gst || 0))}</td><td>${esc(v.status)}</td></tr>`).join('')}</table>`
       : '<p class="muted">No invoices yet.</p>'}`;
+  document.querySelectorAll('[data-hf]').forEach(b => b.onclick = () => {
+    document.querySelectorAll('[data-hf]').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('#propHist tr[data-hc]').forEach(tr => tr.hidden = !!b.dataset.hf && tr.dataset.hc !== b.dataset.hf);
+  });
   if ($('#propNotices')) $('#propNotices').onclick = e => {   // show the notice text under its row
     const a = e.target.closest('[data-pmsg]'); if (!a) return; e.preventDefault();
     const tr = a.closest('tr'), nx = tr.nextElementSibling;
