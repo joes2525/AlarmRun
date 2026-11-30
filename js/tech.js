@@ -149,10 +149,19 @@ async function loadLists() {
 }
 const opts = (arr, sel, blank) => (blank ? `<option value="">${blank}</option>` : '') + arr.map(x => `<option${x === sel ? ' selected' : ''}>${esc(x)}</option>`).join('');
 const today = () => iso(new Date());
+// shrink phone photos (~3–5 MB) to ~200–300 KB before upload; falls back to the original if the browser can't read it
+const shrink = (file, max = 1600) => new Promise(res => { const img = new Image();
+  img.onerror = () => res(file);
+  img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+    c.toBlob(b => res(b || file), 'image/jpeg', 0.8); };
+  img.src = URL.createObjectURL(file); });
 const upload = async (file, name) => {
   msg('Uploading photo…');
+  file = await shrink(file);
   const path = `${companyId}/${job.id}/${name}-${Date.now()}.jpg`;
-  const { error } = await sb.storage.from('photos').upload(path, file, { contentType: file.type || 'image/jpeg' });
+  const { error } = await sb.storage.from('photos').upload(path, file, { contentType: 'image/jpeg' });
   msg(error ? 'Photo upload failed: ' + error.message : '');
   return error ? null : path;
 };
