@@ -16,7 +16,7 @@ async function load() {
       blind_cleats, blind_cleats_needed, safety_switch, safety_switch_notes, comment_photo,
       properties(address_line, suburb, postcode, photo, owner_name, storeys, bedrooms, clients(name, type, billing_email)),
       inspectors(name), certificates(number, compliant, issued_at),
-      alarm_checks(action, replace_reason, quote, photo_path, action_price, alarms(location, sensor_type, power_source, brand, manufacture_date, expiry_date))`).eq('id', id).single();
+      alarm_checks(action, replace_reason, quote, photo_path, action_price, alarms(location, sensor_type, power_source, brand, expiry_date))`).eq('id', id).single();
   if (error) return $('#msg').textContent = error.message;
   const [{ data: co }, { data: words }] = await Promise.all([
     sb.from('companies').select('name, sender_name, phone, reply_to_email, abn, qbcc_licence, electrical_licence, bank_account_name, bank_bsb, bank_account_number, payment_terms_days').eq('id', j.company_id).single(),
@@ -51,12 +51,12 @@ async function load() {
       <div><span>Next service due</span>${d(new Date(new Date(j.completed_at || j.scheduled_start).setFullYear(new Date(j.completed_at || j.scheduled_start).getFullYear() + 1)))}</div>
     </div>${propPic ? `<img src="${esc(propPic)}" alt="Property">` : '<div></div>'}</div>
     <h2>Smoke alarms</h2>
-    <table><tr><th>Location</th><th>Type</th><th>Power</th><th>Manufactured</th><th>Expires</th><th>Work done</th></tr>
+    <table><tr><th>Location</th><th>Type</th><th>Power</th><th>Expires</th><th>Work done</th></tr>
       ${checks.map(c => { const a = c.alarms || {}, exp = a.expiry_date && a.expiry_date < today;
         return `<tr><td>${esc(a.location)}</td><td>${esc(a.sensor_type)}</td><td>${esc((a.power_source || '').replace('10yr_lithium', '10-yr lithium').replace('hardwired', '240V hardwired'))}</td>
-          <td>${ym(a.manufacture_date)}</td><td class="${exp ? 'bad' : ''}">${ym(a.expiry_date)}</td>
+          <td class="${exp ? 'bad' : ''}">${ym(a.expiry_date)}</td>
           <td>${esc(c.action || '—')}${c.action === 'Replaced' && c.replace_reason ? ` (${esc(c.replace_reason)})` : ''}${c.quote ? `<br><small>Recommended: ${esc(c.quote)}</small>` : ''}</td></tr>`; }).join('')
-        || '<tr><td colspan="6">No alarms recorded</td></tr>'}
+        || '<tr><td colspan="5">No alarms recorded</td></tr>'}
     </table>
     <h2>Other checks</h2>
     <div class="grid">
