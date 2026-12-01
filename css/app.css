@@ -201,3 +201,6 @@ button.danger{color:#c0392b}
 #doneLists td button.small{padding:8px 16px;font-weight:600;font-size:inherit}
 #doneLists td button.appr,#doneLists td button.small{min-width:96px}
 .brand,.brandH{display:flex;align-items:center;gap:8px}.brand img,.brandH img{flex:none;border-radius:6px}
+.brandH[hidden]{display:none}
+aside b.brand{font-size:19px;color:#fff;margin:2px 0 4px}
+aside b.brand img{width:32px;height:32px;box-shadow:0 0 0 1px rgba(255,255,255,.28);border-radius:8px}
