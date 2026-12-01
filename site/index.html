@@ -44,22 +44,47 @@ h2{font-size:clamp(26px,3.5vw,36px);letter-spacing:-.02em;margin:0 0 10px}
 .band h2{color:#fff}.band p{color:#c9d4e3;margin:0}
 footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
 footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header.hero{background:radial-gradient(1200px 500px at 80% -10%,#1e3a5f,var(--navy));color:#fff;padding:0 0 80px}
+.hero nav .logo,.hero nav .links a{color:#fff}.hero .btn.ghost{border-color:rgba(255,255,255,.6);color:#fff}
+.heroGrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:48px;align-items:center;padding-top:40px}
+.hero h1{color:#fff}.hero p.lead{color:#c9d4e3}
+.pill{background:rgba(255,255,255,.12)!important;color:#fff!important}
+.btn.light{background:#fff;color:var(--navy)}
+.price{margin:18px 0 0;color:#ffb38a;font-weight:700}
+.phone{background:#fff;color:var(--navy);border-radius:28px;padding:18px;box-shadow:0 30px 60px rgba(0,0,0,.35);border:8px solid #0b1f33;max-width:340px;justify-self:center;width:100%}
+.pTop{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:15px}.pTop span{margin-left:auto;color:var(--muted);font-size:13px}.pTop img{border-radius:5px}
+.job{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;margin-top:8px}
+.job b{display:block;font-size:14px}.job small{color:var(--muted);font-size:12px}
+.job em{font-style:normal;font-size:12px;font-weight:700;white-space:nowrap;color:var(--muted)}
+.job.done em{color:#16845b}.job.now{border-color:var(--blue);background:#f2f6ff}.job.now em{color:var(--blue)}
+@media(max-width:820px){.heroGrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
+
+
+<header class="hero">
 <div class="wrap">
 <nav>
   <a class="logo" href="./"><img src="../img/logo.svg" alt="" width="36" height="36">AlarmRun</a>
   <div class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><a class="btn ghost" href="../">Sign in</a></div>
 </nav>
 </div>
-
-<header class="hero">
-<div class="wrap">
-  <span class="pill">Built specifically for Queensland smoke alarm compliance companies</span>
-  <h1>Run your whole smoke alarm business in one place.</h1>
-  <p class="lead">AlarmRun schedules your inspections, sends entry notices, puts the day's run on your inspectors' phones and turns finished jobs into certificates and invoices, without the spreadsheets.</p>
-  <div class="ctas"><a class="btn primary" href="mailto:[YOUR EMAIL]?subject=AlarmRun%20demo">Book a demo</a><a class="btn ghost" href="#features">See features</a></div>
+<div class="wrap heroGrid">
+  <div>
+    <span class="pill">Built specifically for Queensland smoke alarm compliance companies</span>
+    <h1>Run your whole smoke alarm business in one place.</h1>
+    <p class="lead">AlarmRun schedules your inspections, sends entry notices, puts the day's run on your inspectors' phones and turns finished jobs into certificates and invoices, without the spreadsheets.</p>
+    <div class="ctas"><a class="btn primary" href="mailto:[YOUR EMAIL]?subject=AlarmRun%20demo">Book a demo</a><a class="btn light" href="#features">See features</a></div>
+    <p class="price">From $3 per property per year</p>
+  </div>
+  <div class="phone" aria-hidden="true">
+    <div class="pTop"><img src="../img/logo.svg" alt="" width="22" height="22"><b>Today's run</b><span>4 jobs</span></div>
+    <div class="job done"><div><b>12 Sample St, Paddington</b><small>Key 14 · 3 alarms</small></div><em>✓ Compliant</em></div>
+    <div class="job done"><div><b>4/88 Example Rd, Ashgrove</b><small>Key 22 · 2 alarms</small></div><em>✓ Compliant</em></div>
+    <div class="job now"><div><b>7 Demo Ave, Red Hill</b><small>Tenant home · 4 alarms</small></div><em>In progress</em></div>
+    <div class="job"><div><b>21 Test Pde, Bardon</b><small>Key 9 · 3 alarms</small></div><em>11:30</em></div>
+  </div>
 </div>
 </header>
 
