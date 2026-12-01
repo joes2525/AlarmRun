@@ -7,29 +7,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AlarmRun – Office</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=2612011810">
+<link rel="stylesheet" href="css/app.css?v=2612011830">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=2611301720"></script>
 </head>
 <body>
-<h1 class="brandH"><img src="img/logo.svg" alt="" width="36" height="36"> AlarmRun – Office</h1>
+<h1 class="brandH"><img src="img/logo.svg" alt="" width="40" height="40"> AlarmRun</h1>
 <p id="msg"></p>
 
 <section id="login" class="hidden">
-  <form id="loginForm">
-    <input name="email" type="email" placeholder="Email" required>
-    <input name="password" type="password" placeholder="Password" required>
-    <button name="act" value="in">Sign in</button>
-    <button name="act" value="up">Sign up</button>
+  <h2>Sign in</h2>
+  <p class="muted">Welcome back. Sign in to manage your runs.</p>
+  <form id="loginForm" class="authForm">
+    <label>Email<input name="email" type="email" autocomplete="email" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button name="act" value="in" class="primary big">Sign in</button>
+    <div class="authRow"><button type="button" id="forgotPw" class="linkBtn">Forgot password?</button><button name="act" value="up" class="linkBtn">Create an account</button></div>
   </form>
 </section>
 
 <section id="setup" class="hidden">
   <h2>Set up your company</h2>
-  <form id="setupForm">
+  <form id="setupForm" class="authForm">
     <input name="company" placeholder="Company name" required>
     <input name="name" placeholder="Your name" required>
-    <button>Create company</button>
+    <button class="primary big">Create company</button>
   </form>
   <p class="muted">Joining an existing company? Open the link in your invite email instead.</p>
 </section>
@@ -37,9 +39,9 @@
 <section id="welcome" class="hidden">
   <h2 id="welcomeTitle">Welcome</h2>
   <p>Choose a password so you can sign in next time.</p>
-  <form id="pwForm">
+  <form id="pwForm" class="authForm">
     <input name="password" type="password" placeholder="New password (8+ characters)" minlength="8" required autocomplete="new-password">
-    <button class="primary">Save password</button>
+    <button class="primary big">Save password</button>
   </form>
 </section>
 
@@ -319,6 +321,6 @@
   </main>
 </section>
 
-<script src="js/app.js?v=2611301720"></script>
+<script src="js/app.js?v=2612011830"></script>
 </body>
 </html>

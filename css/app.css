@@ -204,3 +204,14 @@ button.danger{color:#c0392b}
 .brandH[hidden]{display:none}
 aside b.brand{font-size:19px;color:#fff;margin:2px 0 4px}
 aside b.brand img{width:32px;height:32px;box-shadow:0 0 0 1px rgba(255,255,255,.28);border-radius:8px}
+#login,#setup,#welcome{max-width:400px;margin:24px auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:32px;box-shadow:0 10px 30px rgba(16,42,67,.08)}
+#login h2,#setup h2,#welcome h2{margin:0 0 4px;font-size:24px}
+.authForm{display:flex;flex-direction:column;gap:14px;margin-top:20px;border:0;padding:0}
+.authForm label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}
+.authForm input{padding:11px 12px;border:1px solid #c9d3e0;border-radius:8px;font-size:15px;font-family:inherit;width:auto;margin:0}
+.authForm input:focus{outline:2px solid var(--blue);border-color:var(--blue)}
+.authForm button.big{width:100%;padding:12px;font-size:16px;border-radius:8px;margin-top:4px}
+.authRow{display:flex;justify-content:space-between;gap:12px}
+.linkBtn{background:none!important;border:0!important;box-shadow:none!important;color:var(--blue)!important;font:inherit;font-size:14px;cursor:pointer;padding:6px 0!important}
+.linkBtn:hover{text-decoration:underline}
+.brandH{justify-content:center;margin:64px 0 0!important;font-size:28px}

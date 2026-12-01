@@ -51,6 +51,7 @@ const NAV = { home: 'office', properties: 'office', due: 'office', book: 'office
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return show('login');
+  if (new URLSearchParams(location.search).get('reset')) { $('#welcomeTitle').textContent = 'Set a new password'; return show('welcome'); }
   $('#who').textContent = session.user.email;
   // arrived from an invite email: join that company (the database checks the token, expiry and email)
   const invite = new URLSearchParams(location.search).get('invite');
@@ -1454,11 +1455,18 @@ $('#loginForm').addEventListener('submit', async e => {
   start();
 });
 
+$('#forgotPw').onclick = async () => {
+  const email = $('#loginForm').email.value.trim();
+  if (!email) return msg('Enter your email first, then click Forgot password.');
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + '?reset=1' });
+  msg(error ? error.message : 'If that email has an account, a reset link is on its way.');
+};
+
 $('#pwForm').addEventListener('submit', async e => {
   e.preventDefault();
   const { error } = await sb.auth.updateUser({ password: e.target.password.value });
   if (error) return msg(error.message);
-  msg('Password saved'); start();
+  msg('Password saved'); history.replaceState(null, '', location.pathname); start();
 });
 
 $('#setupForm').addEventListener('submit', async e => {
