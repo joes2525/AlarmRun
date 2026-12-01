@@ -200,3 +200,4 @@ button.danger{color:#c0392b}
 /* Completed: Edit / Cancel same size as Approve */
 #doneLists td button.small{padding:8px 16px;font-weight:600;font-size:inherit}
 #doneLists td button.appr,#doneLists td button.small{min-width:96px}
+.brand,.brandH{display:flex;align-items:center;gap:8px}.brand img,.brandH img{flex:none;border-radius:6px}
