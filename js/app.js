@@ -222,11 +222,11 @@ async function openProperty(id) {
     <div class="phead">${pic ? `<img src="${pic}" alt="">` : '<div class="nophoto">🏠</div>'}
       <label class="photobtn"><input type="file" accept="image/*" id="propPhoto" hidden>📷 ${pic ? 'Change' : 'Add'} photo</label></div>
     <h2>${esc(p.address_line)}, ${esc(p.suburb)} ${esc(p.postcode)}</h2>
-    <table><tr><th>${p.clients?.type === 'agency' ? 'Agency' : 'Client'}</th><th>Owner</th><th>Key no.</th><th>Keys / access notes</th></tr>
-      <tr><td>${p.client_id ? `<a href="#" data-client="${p.client_id}">${esc(p.clients?.name)}</a>` : ''}</td>
-      <td>${esc(p.owner_name || (p.clients?.type !== 'agency' ? p.clients?.name || '' : 'c/- ' + (p.clients?.name || '')))} <a href="#" id="ownerEdit">edit</a></td>
-      <td>${esc(p.key_number || '—')} <a href="#" id="keyEdit">edit</a></td>
-      <td>${esc(p.access_notes || '')}</td></tr></table>
+    <table><tr><th>${p.clients?.type === 'agency' ? 'Agency' : 'Client'}</th><th>Owner</th><th>Key no.</th><th>Keys / access notes</th><th style="width:1%"></th></tr>
+      <tr id="propInfo"><td>${p.client_id ? `<a href="#" data-client="${p.client_id}">${esc(p.clients?.name)}</a>` : ''}</td>
+      <td>${esc(p.owner_name || (p.clients?.type !== 'agency' ? p.clients?.name || '' : 'c/- ' + (p.clients?.name || '')))}</td>
+      <td>${esc(p.key_number || '—')}</td>
+      <td>${esc(p.access_notes || '')}</td><td style="white-space:nowrap"><button type="button" id="propEdit" class="small">Edit</button></td></tr></table>
     <form id="propNotesForm" style="display:block"><b>Property notes for inspectors</b><br>
       <textarea name="notes" rows="2" style="width:100%;box-sizing:border-box">${esc(p.notes || '')}</textarea>
       <button>Save notes</button></form>
@@ -289,19 +289,18 @@ async function openProperty(id) {
     const { error } = await sb.from('tenancies').update({ notice_by: sel.value }).eq('id', sel.dataset.noticeby);
     msg(error ? error.message : `Entry notices for this tenancy will go by ${sel.value} (applies to new bookings)`);
   });
-  $('#ownerEdit').onclick = async e => {
-    e.preventDefault();
-    const v = prompt('Owner name (leave blank to show "c/- agency" on certificates)', p.owner_name || '');
-    if (v === null) return;
-    const { error } = await sb.from('properties').update({ owner_name: v.trim() || null }).eq('id', id);
-    msg(error ? error.message : 'Owner saved'); if (!error) openProperty(id);
-  };
-  $('#keyEdit').onclick = async e => {
-    e.preventDefault();
-    const v = prompt('Key number (agency key register)', p.key_number || '');
-    if (v === null) return;
-    const { error } = await sb.from('properties').update({ key_number: v.trim() || null }).eq('id', id);
-    msg(error ? error.message : 'Key number saved'); if (!error) openProperty(id);
+  $('#propEdit').onclick = () => {
+    const td = $('#propInfo').children, inp = (n, v, ph) => `<input name="${n}" value="${esc(v || '')}" placeholder="${ph}" style="width:100%;box-sizing:border-box">`;
+    td[1].innerHTML = inp('owner_name', p.owner_name, 'Blank = c/- agency');
+    td[2].innerHTML = inp('key_number', p.key_number, 'Key no.');
+    td[3].innerHTML = inp('access_notes', p.access_notes, 'Keys / access notes');
+    td[4].innerHTML = '<button type="button" id="propSave" class="small">Save</button> <button type="button" id="propCancel" class="small">Cancel</button>';
+    $('#propCancel').onclick = () => openProperty(id);
+    $('#propSave').onclick = async () => {
+      const v = n => $(`#propInfo [name=${n}]`).value.trim() || null;
+      const { error } = await sb.from('properties').update({ owner_name: v('owner_name'), key_number: v('key_number'), access_notes: v('access_notes') }).eq('id', id);
+      msg(error ? error.message : 'Saved'); if (!error) openProperty(id);
+    };
   };
   $('#propPhoto').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; msg('Uploading photo…');
