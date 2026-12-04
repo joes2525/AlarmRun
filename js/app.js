@@ -644,7 +644,7 @@ function renderGrouped(rows, el, which, groupBy) {
         child.sort((x, y) => (x.suburb || '').localeCompare(y.suburb || '') || x.address_line.localeCompare(y.address_line));
         html += child.map(r => `<tr class="prow"><td><input type="checkbox" class="pick ${all.join(' ')}" data-key="${keyOf(r)}"${ticked[which].has(keyOf(r)) ? ' checked' : ''}></td>
           <td><a href="#" data-prop="${r.property_id}">${esc(r.address_line)}, ${esc(r.suburb)}</a></td><td><span class="why why-${esc((r.reason || 'other').toLowerCase().replace(/\s+/g, '-'))}">${esc(r.reason || 'Other')}</span></td><td>${date(r.last_done)}</td>
-          <td class="${r.due_date && r.due_date < today ? 'bad' : ''}">${date(r.due_date)}</td><td>${esc(r.notes)}</td>${dl ? `<td><input type="date" data-delay="${r.property_id}" value="${r.delay_until || ''}"></td><td><input data-dnote="${r.property_id}" value="${esc(r.delay_note || '')}" placeholder="e.g. tenant away" size="22"></td>` : ''}</tr>`).join('');
+          <td class="${r.due_date && r.due_date < today ? 'bad' : ''}">${date(r.due_date)}</td><td>${esc(r.notes)}</td>${dl ? `<td><input type="date" data-delay="${r.property_id}" value="${r.delay_until || ''}"></td><td><input data-dnote="${r.property_id}" value="${esc(r.delay_note || '')}" placeholder="e.g. tenant away" style="width:100%;box-sizing:border-box"></td>` : ''}</tr>`).join('');
       } else walk(child, lvl + 1, all);
     }
   };
