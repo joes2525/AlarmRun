@@ -7,9 +7,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AlarmRun – Office</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css?v=2612041746">
+<link rel="stylesheet" href="css/app.css?v=2612041757">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=2612041746"></script>
+<script src="config.js?v=2612041757"></script>
 </head>
 <body>
 <h1 class="brandH"><img src="img/logo.svg" alt="" width="40" height="40"> AlarmRun</h1>
@@ -182,6 +182,7 @@
       <select name="group"><option value="agency,area">Group: agent → area</option><option value="area,agency">Group: area → agent</option></select>
       <button>Show</button>
       <span id="dueInfo"></span> · <b id="dueCount">0 ticked</b>
+      <button type="button" id="delayBtn">Show delayed</button>
       <button type="button" id="toBook" class="primary">Move to Book →</button>
     </form>
     <table id="dueList" class="grp"></table>
@@ -321,6 +322,6 @@
   </main>
 </section>
 
-<script src="js/app.js?v=2612041746"></script>
+<script src="js/app.js?v=2612041757"></script>
 </body>
 </html>

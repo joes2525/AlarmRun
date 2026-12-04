@@ -634,16 +634,17 @@ function renderGrouped(rows, el, which, groupBy) {
     node.push(r);
   }
   const cls = ['g0', 'g1', 'g2'];
-  let html = '<tr><th></th><th>Address</th><th>Reason</th><th>Last done</th><th>Due</th><th>Notes</th></tr>', gi = 0;
+  const dl = which === 'due';
+  let html = `<tr><th></th><th>Address</th><th>Reason</th><th>Last done</th><th>Due</th><th>Notes</th>${dl ? '<th>Delay until</th><th>Delay comment</th>' : ''}</tr>`, gi = 0;
   const walk = (node, lvl, ids) => {
     for (const k of order(node, keys[lvl])) {
       const id = which + (gi++), child = node[k], all = [...ids, id];
-      html += `<tr class="${cls[lvl]}"><td><input type="checkbox" data-group="${id}"></td><td colspan="5" data-focus="${id}" data-label="${esc(k)}">${'&nbsp;&nbsp;'.repeat(lvl)}${esc(k)} — ${n(child)}</td></tr>`;
+      html += `<tr class="${cls[lvl]}"><td><input type="checkbox" data-group="${id}"></td><td colspan="${dl ? 7 : 5}" data-focus="${id}" data-label="${esc(k)}">${'&nbsp;&nbsp;'.repeat(lvl)}${esc(k)} — ${n(child)}</td></tr>`;
       if (Array.isArray(child)) {
         child.sort((x, y) => (x.suburb || '').localeCompare(y.suburb || '') || x.address_line.localeCompare(y.address_line));
         html += child.map(r => `<tr class="prow"><td><input type="checkbox" class="pick ${all.join(' ')}" data-key="${keyOf(r)}"${ticked[which].has(keyOf(r)) ? ' checked' : ''}></td>
           <td><a href="#" data-prop="${r.property_id}">${esc(r.address_line)}, ${esc(r.suburb)}</a></td><td><span class="why why-${esc((r.reason || 'other').toLowerCase().replace(/\s+/g, '-'))}">${esc(r.reason || 'Other')}</span></td><td>${date(r.last_done)}</td>
-          <td class="${r.due_date && r.due_date < today ? 'bad' : ''}">${date(r.due_date)}</td><td>${esc(r.notes)}</td></tr>`).join('');
+          <td class="${r.due_date && r.due_date < today ? 'bad' : ''}">${date(r.due_date)}</td><td>${esc(r.notes)}</td>${dl ? `<td><input type="date" data-delay="${r.property_id}" value="${r.delay_until || ''}"></td><td><input data-dnote="${r.property_id}" value="${esc(r.delay_note || '')}" placeholder="e.g. tenant away" size="22"></td>` : ''}</tr>`).join('');
       } else walk(child, lvl + 1, all);
     }
   };
@@ -700,15 +701,22 @@ function counts() {
   $('#readyHead').textContent = `Ready to book — ${readyRows.size} (${ticked.ready.size} ticked)`;
 }
 
+let showDelayed = false;
 async function loadDue() {
   const f = $('#dueFilter');
+  const delays = sb.from('properties').select('id,delay_until,delay_note').not('delay_until', 'is', null);
   let q = sb.from('schedule_queue').select('reason,property_id,job_id,address_line,suburb,postcode,agency,area,last_done,due_date,notes')
     .lte('due_date', f.by.value).order('due_date').limit(3000);
   const a = f.area.value.trim();
   if (a) q = /^\d+$/.test(a) ? q.eq('postcode', a) : q.or(`area.ilike.%${a}%,suburb.ilike.%${a}%`);
-  const { data, error } = await q;
+  const [{ data, error }, { data: dl }] = await Promise.all([q, delays]);
   if (error) return msg(error.message);
-  const rows = data.filter(r => !r.job_id && !staged.has(keyOf(r)));   // logged jobs (breakdowns, work orders…) go straight to Book
+  const dmap = new Map((dl || []).map(d => [d.property_id ?? d.id, d])), today = iso(new Date());
+  let rows = data.filter(r => !r.job_id && !staged.has(keyOf(r)));   // logged jobs (breakdowns, work orders…) go straight to Book
+  rows.forEach(r => Object.assign(r, { delay_until: dmap.get(r.property_id)?.delay_until, delay_note: dmap.get(r.property_id)?.delay_note }));
+  const nDelayed = rows.filter(r => r.delay_until > today).length;
+  if (!showDelayed) rows = rows.filter(r => !(r.delay_until > today));
+  $('#delayBtn').textContent = `${showDelayed ? 'Hide' : 'Show'} delayed (${nDelayed})`;
   dueRows = new Map(rows.map(r => [keyOf(r), r]));
   $('#dueInfo').textContent = `${rows.length} waiting` + (staged.size ? ` · ${staged.size} on Book` : '');
   renderGrouped(rows, $('#dueList'), 'due', f.group.value);
@@ -767,6 +775,15 @@ const onBoard = (ins, day) => [...weekJobs, ...week2Jobs].filter(j => j.ins === 
 
 $('#dueFilter').onsubmit = e => { e.preventDefault(); loadDue(); };
 $('#dueFilter').group.onchange = loadDue;
+$('#delayBtn').onclick = () => { showDelayed = !showDelayed; loadDue(); };
+$('#dueList').addEventListener('change', async e => {
+  const t = e.target, id = t.dataset.delay || t.dataset.dnote; if (!id) return;
+  const col = t.dataset.delay ? 'delay_until' : 'delay_note';
+  const { error } = await sb.from('properties').update({ [col]: t.value.trim() || null }).eq('id', id);
+  if (error) return msg(error.message);
+  t.closest('tr').classList.toggle('muted', !!t.closest('tr').querySelector('[data-delay]').value);
+  msg(col === 'delay_until' ? (t.value ? 'Delayed – hidden from Due until ' + date(t.value) + ' (on next reload)' : 'Delay removed') : 'Comment saved');
+});
 
 async function bookTicked() {
   const picks = [...ticked.ready].map(k => readyRows.get(k)).filter(Boolean);
