@@ -195,8 +195,8 @@ async function openClient(id) {
 
 // Property detail: info + alarms + history
 let alarmEditing = false;
-async function openProperty(id) {
-  scrollTo(0, 0);
+async function openProperty(id, keep) {
+  const y = keep ? scrollY : 0; scrollTo(0, y);
   $('#listArea').classList.add('hidden'); $('#detail').classList.remove('hidden');
   document.querySelectorAll('.tab form').forEach(f => f.classList.add('hidden'));
   const [{ data: p }, { data: alarms }, { data: jobs }, { data: ten }] = await Promise.all([
@@ -274,6 +274,7 @@ async function openProperty(id) {
     ${invs.length ? `<table><tr><th>Date</th><th>Number</th><th>Client</th><th>Amount (inc GST)</th><th>Status</th></tr>${invs.map(v => `<tr>
       <td>${date(v.created_at)}</td><td>${esc(v.number)}</td><td>${esc(v.clients?.name)}</td><td>${money(Number(v.amount_ex_gst) + Number(v.gst || 0))}</td><td>${esc(v.status)}</td></tr>`).join('')}</table>`
       : '<p class="muted">No invoices yet.</p>'}`;
+  if (keep) scrollTo(0, y);
   document.querySelectorAll('[data-hf]').forEach(b => b.onclick = () => {
     document.querySelectorAll('[data-hf]').forEach(x => x.classList.toggle('on', x === b));
     document.querySelectorAll('#propHist tr[data-hc]').forEach(tr => tr.hidden = !!b.dataset.hf && tr.dataset.hc !== b.dataset.hf);
@@ -295,11 +296,11 @@ async function openProperty(id) {
     td[2].innerHTML = inp('key_number', p.key_number, 'Key no.');
     td[3].innerHTML = inp('access_notes', p.access_notes, 'Keys / access notes');
     td[4].innerHTML = '<button type="button" id="propSave" class="small">Save</button> <button type="button" id="propCancel" class="small">Cancel</button>';
-    $('#propCancel').onclick = () => openProperty(id);
+    $('#propCancel').onclick = () => openProperty(id, true);
     $('#propSave').onclick = async () => {
       const v = n => $(`#propInfo [name=${n}]`).value.trim() || null;
       const { error } = await sb.from('properties').update({ owner_name: v('owner_name'), key_number: v('key_number'), access_notes: v('access_notes') }).eq('id', id);
-      msg(error ? error.message : 'Saved'); if (!error) openProperty(id);
+      msg(error ? error.message : 'Saved'); if (!error) openProperty(id, true);
     };
   };
   $('#propPhoto').onchange = async e => {
@@ -308,7 +309,7 @@ async function openProperty(id) {
     const { error } = await sb.storage.from('photos').upload(path, await shrink(f), { contentType: 'image/jpeg' });
     if (error) return msg(error.message);
     const { error: e2 } = await sb.from('properties').update({ photo: path }).eq('id', id);
-    msg(e2 ? e2.message : 'Photo saved'); openProperty(id);
+    msg(e2 ? e2.message : 'Photo saved'); openProperty(id, true);
   };
   $('#propNotesForm').onsubmit = async e => {
     e.preventDefault();
@@ -319,7 +320,7 @@ async function openProperty(id) {
     e.preventDefault();
     const { error } = await sb.from('jobs').insert({ company_id: companyId, property_id: id, job_type: e.target.job_type.value, status: 'to_book', notes: e.target.notes.value });
     if (error) return msg(error.message);
-    msg('Job logged – it is now on Due'); openProperty(id);
+    msg('Job logged – it is now on Due'); openProperty(id, true);
   };
   $('#tenForm').onsubmit = async e => {
     e.preventDefault();
@@ -327,10 +328,10 @@ async function openProperty(id) {
     for (const [k, v] of new FormData(e.target)) if (v !== '') row[k] = v;
     const { error } = await sb.from('tenancies').insert(row);
     if (error) return msg(error.message);
-    msg('Tenancy added'); openProperty(id);
+    msg('Tenancy added'); openProperty(id, true);
   };
   $('#tenAddBtn').onclick = () => { $('#tenForm').classList.toggle('hidden'); $('#tenForm').tenant_names.focus(); };
-  $('#alarmEdit').onclick = () => { alarmEditing = !alarmEditing; openProperty(id); };
+  $('#alarmEdit').onclick = () => { alarmEditing = !alarmEditing; openProperty(id, true); };
   const af = $('#alarmForm'), openAlarmForm = () => { af.classList.remove('hidden'); af.location.focus(); };
   if ($('#alarmAdd')) $('#alarmAdd').onclick = () => { af.reset(); openAlarmForm(); };
   $('#detailBody').querySelectorAll('[data-acopy]').forEach(b => b.onclick = () => {   // same type/power/brand, new location + date
@@ -344,7 +345,7 @@ async function openProperty(id) {
     let { error } = await sb.from('alarms').delete().eq('id', a.id);
     if (error) ({ error } = await sb.from('alarms').update({ active: false }).eq('id', a.id));   // has inspection history: hide it instead
     if (error) return msg(error.message);
-    msg('Alarm deleted'); openProperty(id);
+    msg('Alarm deleted'); openProperty(id, true);
   });
   $('#alarmForm').onsubmit = async e => {
     e.preventDefault();
@@ -352,7 +353,7 @@ async function openProperty(id) {
     for (const [k, v] of new FormData(e.target)) if (v !== '') row[k] = v;
     const { error } = await sb.from('alarms').insert(row);
     if (error) return msg(error.message);
-    openProperty(id);
+    openProperty(id, true);
   };
 }
 
