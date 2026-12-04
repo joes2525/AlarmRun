@@ -291,8 +291,10 @@ async function openProperty(id, keep) {
     const { error } = await sb.from('tenancies').update({ notice_by: sel.value }).eq('id', sel.dataset.noticeby);
     msg(error ? error.message : `Entry notices for this tenancy will go by ${sel.value} (applies to new bookings)`);
   });
-  $('#propEdit').onclick = () => {
+  $('#propEdit').onclick = async () => {
+    const { data: cl } = await sb.from('clients').select('id,name').order('name');
     const td = $('#propInfo').children, inp = (n, v, ph) => `<input name="${n}" value="${esc(v || '')}" placeholder="${ph}" style="width:100%;box-sizing:border-box">`;
+    td[0].innerHTML = `<select name="client_id"><option value="">— client —</option>${(cl || []).map(c => `<option value="${c.id}"${c.id === p.client_id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`;
     td[1].innerHTML = inp('owner_name', p.owner_name, 'Blank = c/- agency');
     td[2].innerHTML = inp('key_number', p.key_number, 'Key no.');
     td[3].innerHTML = inp('access_notes', p.access_notes, 'Keys / access notes');
@@ -300,7 +302,7 @@ async function openProperty(id, keep) {
     $('#propCancel').onclick = () => openProperty(id, true);
     $('#propSave').onclick = async () => {
       const v = n => $(`#propInfo [name=${n}]`).value.trim() || null;
-      const { error } = await sb.from('properties').update({ owner_name: v('owner_name'), key_number: v('key_number'), access_notes: v('access_notes') }).eq('id', id);
+      const { error } = await sb.from('properties').update({ client_id: v('client_id'), owner_name: v('owner_name'), key_number: v('key_number'), access_notes: v('access_notes') }).eq('id', id);
       msg(error ? error.message : 'Saved'); if (!error) openProperty(id, true);
     };
   };
