@@ -222,10 +222,11 @@ async function openProperty(id) {
     <div class="phead">${pic ? `<img src="${pic}" alt="">` : '<div class="nophoto">🏠</div>'}
       <label class="photobtn"><input type="file" accept="image/*" id="propPhoto" hidden>📷 ${pic ? 'Change' : 'Add'} photo</label></div>
     <h2>${esc(p.address_line)}, ${esc(p.suburb)} ${esc(p.postcode)}</h2>
-    <p><b>${p.clients?.type === 'agency' ? 'Agency' : 'Client'}:</b> ${p.client_id ? `<a href="#" data-client="${p.client_id}">${esc(p.clients?.name)}</a>` : ''} &nbsp;
-      <b>Owner:</b> ${esc(p.owner_name || (p.clients?.type !== 'agency' ? p.clients?.name || '' : 'c/- ' + (p.clients?.name || '')))} <a href="#" id="ownerEdit">edit</a> &nbsp;
-      <b>Key no.:</b> ${esc(p.key_number || '—')} <a href="#" id="keyEdit">edit</a><br>
-    <b>Notes:</b> ${esc(p.access_notes)}</p>
+    <table><tr><th>${p.clients?.type === 'agency' ? 'Agency' : 'Client'}</th><th>Owner</th><th>Key no.</th><th>Keys / access notes</th></tr>
+      <tr><td>${p.client_id ? `<a href="#" data-client="${p.client_id}">${esc(p.clients?.name)}</a>` : ''}</td>
+      <td>${esc(p.owner_name || (p.clients?.type !== 'agency' ? p.clients?.name || '' : 'c/- ' + (p.clients?.name || '')))} <a href="#" id="ownerEdit">edit</a></td>
+      <td>${esc(p.key_number || '—')} <a href="#" id="keyEdit">edit</a></td>
+      <td>${esc(p.access_notes || '')}</td></tr></table>
     <form id="propNotesForm" style="display:block"><b>Property notes for inspectors</b><br>
       <textarea name="notes" rows="2" style="width:100%;box-sizing:border-box">${esc(p.notes || '')}</textarea>
       <button>Save notes</button></form>
