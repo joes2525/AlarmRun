@@ -195,6 +195,7 @@ async function openClient(id) {
 
 // Property detail: info + alarms + history
 let alarmEditing = false;
+const nice = v => { v = (v || '').replace(/_/g, ' '); return v.charAt(0).toUpperCase() + v.slice(1); };
 async function openProperty(id, keep) {
   const y = keep ? scrollY : 0; scrollTo(0, y);
   $('#listArea').classList.add('hidden'); $('#detail').classList.remove('hidden');
@@ -251,7 +252,7 @@ async function openProperty(id, keep) {
     <h3>Alarms (${alarms.length}) <button type="button" id="alarmEdit">${alarmEditing ? 'Done' : 'Edit alarms'}</button>
       ${alarmEditing ? '<button type="button" id="alarmAdd">+ Add alarm</button>' : ''}</h3>
     <table><tr><th>Location</th><th>Type</th><th>Power</th><th>Brand</th><th>Expires</th>${alarmEditing ? '<th></th>' : ''}</tr>
-    ${alarms.map(a => `<tr><td>${esc(a.location)}</td><td>${esc(a.sensor_type)}</td><td>${esc(a.power_source)}</td><td>${esc(a.brand)}</td>
+    ${alarms.map(a => `<tr><td>${esc(a.location)}</td><td>${esc(nice(a.sensor_type))}</td><td>${esc(nice(a.power_source))}</td><td>${esc(a.brand)}</td>
       <td class="${a.expiry_date && a.expiry_date < today ? 'bad' : ''}">${date(a.expiry_date)}</td>
       ${alarmEditing ? `<td style="white-space:nowrap"><button type="button" data-acopy="${a.id}" title="New alarm with the same type, power and brand">Copy</button> <button type="button" data-adel="${a.id}" class="r">Delete</button></td>` : ''}</tr>`).join('')}</table>
     <form id="alarmForm" class="hidden">
